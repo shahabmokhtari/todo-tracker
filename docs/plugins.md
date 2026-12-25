@@ -102,8 +102,9 @@ filed twice).
   (`button`, `shake`, `page` or `qr`). The email is cleaned like the note (control characters out, trimmed) and cut to
   200 characters.
   Never anything from your tasks, and no ids. It goes to the issues relay at `issues.awesomehq.app` (with the app's
-  public key, which can only open issues; there's no GitHub token in any app), which files it as an issue on the
-  public GitHub repository, email included if you gave one. See [privacy](privacy.md).
+  public key, which can only open issues; there's no GitHub token in any app), which files the note as an issue on the
+  public GitHub repository, with the platform, the app version and how the sheet was opened. The email, system version, device
+  model, language and screen size are never posted there. See [privacy](privacy.md).
 * **How:** the web app never calls the relay itself: it posts to `POST /api/plugins/feedback` and One Thing on this
   computer adds the facts and sends it. Only the person at this computer can (the app's own session; an agent or a
   script with the API token gets 403). The title names the system the server runs on (Windows, macOS or Linux),

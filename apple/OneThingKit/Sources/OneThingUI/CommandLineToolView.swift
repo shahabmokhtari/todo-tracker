@@ -12,7 +12,8 @@ public struct CommandLineToolSection: View {
 
     public var body: some View {
         #if os(macOS)
-        CommandLineToolMacSection()
+        // The Mac App Store app has none (a sandboxed app can't link programs into your home folder).
+        if AppSandbox.isOn { SandboxFoldersSection() } else { CommandLineToolMacSection() }
         #else
         EmptyView()
         #endif
@@ -26,7 +27,7 @@ public struct CommandLineToolCommands: Commands {
     public var body: some Commands {
         #if os(macOS)
         CommandGroup(after: .appSettings) {
-            Button("Install Command Line Tool…") { CommandLineToolPanel.run() }
+            if !AppSandbox.isOn { Button("Install Command Line Tool…") { CommandLineToolPanel.run() } }
         }
         #else
         EmptyCommands()

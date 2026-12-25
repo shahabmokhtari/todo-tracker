@@ -12,8 +12,9 @@ export const TEXTS = {
   sent: 'Thanks — we read every note.',
   retry: 'Couldn’t send — check your connection and try again.',
   failed: 'Couldn’t send your note: something went wrong on our side. Please try again later.',
-  finePrint: 'We’ll include the app version, your OS and its version, device model, language and screen size.',
-  contactHint: 'Only if you’d like a reply. It’s shown with your note on GitHub.',
+  publicNotice: 'Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private.',
+  finePrint: 'We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.',
+  contactHint: 'Only if you’d like a reply. It isn’t posted on GitHub.',
 };
 
 const SOURCES = ['button', 'shake', 'page', 'qr'];
@@ -63,7 +64,7 @@ export async function openFeedback(host, source = 'button') {
       kind = id;
       chips.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === id)));
     } }, label)));
-  const message = h('textarea', { id: 'feedback-message', rows: 7, maxlength: MAX_MESSAGE * 2, placeholder: 'What happened, or what would help?', 'aria-describedby': 'feedback-counter' });
+  const message = h('textarea', { id: 'feedback-message', rows: 7, maxlength: MAX_MESSAGE * 2, placeholder: 'What happened, or what would help?', 'aria-describedby': 'feedback-public feedback-counter' });
   const counter = h('span', { id: 'feedback-counter', class: 'muted small feedback-counter', 'aria-live': 'polite' });
   const contact = h('input', { id: 'feedback-contact', type: 'email', autocomplete: 'email', placeholder: TEXTS.contactHint, 'aria-describedby': 'feedback-contact-hint' });
   const status = h('p', { class: 'feedback-status small', role: 'status', 'aria-live': 'polite' });
@@ -80,8 +81,9 @@ export async function openFeedback(host, source = 'button') {
     chips,
     h('label', { class: 'field' }, h('span', null, 'Your note'), message),
     counter,
+    h('p', { class: 'small feedback-public', id: 'feedback-public' }, TEXTS.publicNotice),
     h('label', { class: 'field' }, h('span', null, 'Email (optional)'), contact),
-    h('p', { class: 'muted small', id: 'feedback-contact-hint' }, `${TEXTS.contactHint}.`),
+    h('p', { class: 'muted small', id: 'feedback-contact-hint' }, TEXTS.contactHint),
     h('p', { class: 'muted small feedback-fine-print' }, TEXTS.finePrint),
     status,
     h('div', { class: 'row' }, send));

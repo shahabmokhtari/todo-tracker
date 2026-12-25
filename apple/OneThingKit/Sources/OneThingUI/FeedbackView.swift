@@ -48,13 +48,18 @@ public struct FeedbackSheet: View {
                         .accessibilityLabel("Your note")
                         .accessibilityIdentifier("feedback-message")
                 } footer: {
-                    // The counter shows near the limit.
-                    if length >= Feedback.maxMessage - 200 {
-                        Text("\(length) / \(Feedback.maxMessage)")
-                            .monospacedDigit()
-                            .foregroundStyle(tooLong ? Color.red : .secondary)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .accessibilityLabel(tooLong ? "Too long: \(length - Feedback.maxMessage) characters over" : "\(Feedback.maxMessage - length) characters left")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(Feedback.publicNotice)
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("feedback-public")
+                        // The counter shows near the limit.
+                        if length >= Feedback.maxMessage - 200 {
+                            Text("\(length) / \(Feedback.maxMessage)")
+                                .monospacedDigit()
+                                .foregroundStyle(tooLong ? Color.red : .secondary)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .accessibilityLabel(tooLong ? "Too long: \(length - Feedback.maxMessage) characters over" : "\(Feedback.maxMessage - length) characters left")
+                        }
                     }
                 }
                 Section {

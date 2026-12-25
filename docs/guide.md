@@ -287,11 +287,19 @@ only if you'd like a reply, and press **Send**. Every note is read.
 * **Android:** Settings › Feedback › **Send feedback…**, **⋮ › Send feedback…** on Today, or shake the phone (switch
   it off with **Shake to send feedback** in Settings; not while a sheet, a dialog or a break is on screen).
 
-No connection? The sheet keeps your note and says so; press **Send** again later (it's never filed twice). What's sent
-with it is only the app version, your system and its version, device model, language and screen size, never your tasks. The note becomes an issue on
-One Thing's public GitHub repository (with your email, if you gave one): see [privacy](privacy.md). Nothing is sent
+No connection? The sheet keeps your note and says so; press **Send** again later (it's never filed twice). **Your
+note is public:** it becomes an issue on One Thing's GitHub repository, with the app version and your platform (iOS,
+Windows…), so leave out anything private. Your email (if you gave one), your system's version, device model, language and
+screen size are sent too but aren't posted there; your tasks are never sent. See [privacy](privacy.md). Nothing is sent
 unless you press **Send**; on the web and desktop apps you can also turn off the **Send feedback** extra (Settings ›
 Extras).
+
+## The Mac App Store version
+
+It runs in Apple's App Sandbox, so it only opens folders you choose. Your tasks start in the app's own folder; pick
+another one in Settings › Folders on this Mac (an empty folder gets a copy of your tasks, one that has tasks is shown as
+it is), and allow iCloud Drive there to sync through it. A few things need the direct download: `ot` in Terminal, version
+history, hooks that run programs, Ask AI with an app on your Mac, and sync through OneDrive. Run one of the two at a time.
 
 ## Teams reminders
 
@@ -516,6 +524,6 @@ dotnet run --project src/OneThing.Web -- --port 5317 --data ./data
 cd apple/OneThingKit && swift test
 cd apple && brew install xcodegen && xcodegen generate && open OneThing.xcodeproj
 # The Apple TV app in the simulator on a made-up board (debug builds only; nothing is saved or synced)
-SIMCTL_CHILD_ONETHING_DEMO=1 SIMCTL_CHILD_ONETHING_TAB=board xcrun simctl launch booted com.onething.tv
+SIMCTL_CHILD_ONETHING_DEMO=1 SIMCTL_CHILD_ONETHING_TAB=board xcrun simctl launch booted app.awesomehq.onething
 ```
 

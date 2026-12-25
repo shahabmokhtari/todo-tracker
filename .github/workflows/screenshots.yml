@@ -21,7 +21,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     env:
-      BUNDLE_ID: com.onething.ios
+      BUNDLE_ID: app.awesomehq.onething
       APP: apple/DerivedData/Build/Products/Debug-iphonesimulator/OneThing.app
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

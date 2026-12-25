@@ -25,6 +25,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(Feedback.sentText, texts["sent"])
         XCTAssertEqual(Feedback.retryText, texts["retry"])
         XCTAssertEqual(Feedback.failedText, texts["failed"])
+        XCTAssertEqual(Feedback.publicNotice, texts["publicNotice"])
         XCTAssertEqual(Feedback.finePrint, texts["finePrint"])
         XCTAssertEqual(Feedback.contactHint, texts["contactHint"])
         let kinds = try XCTUnwrap(f["kinds"] as? [[String: String]])
@@ -55,12 +56,12 @@ final class FeedbackTests: XCTestCase {
 
             // The keys in the relay's order, metadata's too.
             let text = String(decoding: made.json(), as: UTF8.self)
-            let topKeys = ["message", "title", "contact", "clientID", "labels", "metadata"].filter { expected[$0] != nil }
+            let topKeys = ["message", "title", "clientID", "labels", "metadata", "private"].filter { expected[$0] != nil }
             let positions = topKeys.map { text.range(of: "\"\($0)\":")!.lowerBound }
             XCTAssertEqual(positions, positions.sorted(), name)
             let order = try metadataKeys(name: name)
             XCTAssertEqual(made.metadata.map(\.0), order, name)
-            let metadataText = String(text[text.range(of: "\"metadata\":")!.upperBound...])
+            let metadataText = String(text[text.range(of: "\"metadata\":")!.upperBound...].prefix { $0 != "}" })
             let metaPositions = order.map { metadataText.range(of: "\"\($0)\":")!.lowerBound }
             XCTAssertEqual(metaPositions, metaPositions.sorted(), name)
         }
@@ -79,6 +80,22 @@ final class FeedbackTests: XCTestCase {
         let regex = try NSRegularExpression(pattern: "\"([^\"]+)\":")
         let s = String(block)
         return regex.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range(at: 1), in: s)!]) }
+    }
+
+    func testTheEmailAndTheDeviceFactsAreOnlyInThePartThatIsNeverPosted() async throws {
+        let device = FeedbackDevice(platform: "iOS", appVersion: "1.0", build: "7", os: "iOS 99.1", device: "iPhone99,9", language: "tlh-QO", screen: "111x222")
+        let body = try XCTUnwrap(Feedback.body(FeedbackDraft(message: "It stops", contact: "reply@example.com"), device: device))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: body.json()) as? [String: Any])
+        let kept = try XCTUnwrap(json.removeValue(forKey: "private") as? [String: Any])
+        XCTAssertEqual(kept["contact"] as? String, "reply@example.com")
+        XCTAssertEqual(kept["metadata"] as? [String: String], ["OS": "iOS 99.1", "Device": "iPhone99,9", "Language": "tlh-QO", "Screen": "111x222"])
+        let posted = "\(json)"
+        let logged = Logged()
+        _ = await FeedbackClient(sendsForReal: false, log: { logged.add($0) }).send(body)
+        for secret in ["reply@example.com", "iOS 99.1", "iPhone99,9", "tlh-QO", "111x222"] {
+            XCTAssertFalse(posted.contains(secret), secret)
+            XCTAssertFalse(logged.lines.joined().contains(secret), "\(secret) in the log")
+        }
     }
 
     func testEveryAnswerMeansWhatTheFixtureSays() throws {

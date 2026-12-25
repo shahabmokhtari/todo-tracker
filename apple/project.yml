@@ -9,6 +9,11 @@ options:
 packages:
   OneThingKit:
     path: OneThingKit
+# AppStore: the Mac App Store build of OneThing-macOS (sandboxed; build/mac-app-store.sh). The others ignore it.
+configs:
+  Debug: debug
+  Release: release
+  AppStore: release
 settings:
   base:
     MARKETING_VERSION: "2.0.0"
@@ -17,6 +22,8 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: One Thing
     CODE_SIGN_STYLE: Automatic
+    # Awesome HQ LLC (a team id is public: it's in every signed app). Builds with CODE_SIGNING_ALLOWED=NO ignore it.
+    DEVELOPMENT_TEAM: MB5TRHW2GC
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
   OneThing-iOS:
@@ -37,7 +44,7 @@ targets:
       - target: OneThingWidgets-iOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.onething.ios
+        PRODUCT_BUNDLE_IDENTIFIER: app.awesomehq.onething
         PRODUCT_NAME: OneThing
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -58,12 +65,12 @@ targets:
         # Syncing on its own (Settings › Sync): iOS wakes the app now and then to sync in the background.
         BGTaskSchedulerPermittedIdentifiers: [com.onething.ios.sync]
         UIBackgroundModes: [fetch]
-        WidgetAppGroup: group.com.onething
+        WidgetAppGroup: group.app.awesomehq.onething
     # The App Group it shares with its widgets (what they show, and Done tapped on them: WidgetShelf).
     entitlements:
       path: Support/OneThing-iOS.entitlements
       properties:
-        com.apple.security.application-groups: [group.com.onething]
+        com.apple.security.application-groups: [group.app.awesomehq.onething]
   OneThing-macOS:
     type: application
     platform: macOS
@@ -87,6 +94,16 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSAppleEventsUsageDescription: One Thing puts your tasks in a note when you choose Copy to Apple Notes.
         ENABLE_HARDENED_RUNTIME: YES
+        WIDGET_APP_GROUP: group.com.onething
+        CODE_SIGN_ENTITLEMENTS: Support/OneThing-macOS.entitlements
+      configs:
+        # One App Store record with the iPhone and Apple TV apps: the same id.
+        AppStore:
+          PRODUCT_BUNDLE_IDENTIFIER: app.awesomehq.onething
+          WIDGET_APP_GROUP: group.app.awesomehq.onething
+          CODE_SIGN_ENTITLEMENTS: Support/OneThing-AppStore.entitlements
+          # The server inside is built for Apple silicon only.
+          ARCHS: arm64
     # The app talks to its own server on this Mac over http://127.0.0.1 (loopback only); onething://task/<id>
     # links open the task (TaskLinks). The bundle stays OneThing.app (PRODUCT_NAME: updates replace it in place,
     # and CI packages it by that name); App/en.lproj/InfoPlist.strings gives the menu bar the name people see
@@ -99,13 +116,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.onething.task-link
             CFBundleURLSchemes: [onething]
-        WidgetAppGroup: $(TeamIdentifierPrefix)group.com.onething
-    # On a Mac an App Group starts with the team's id (none when built without one).
-    entitlements:
-      path: Support/OneThing-macOS.entitlements
-      properties:
-        com.apple.security.automation.apple-events: true
-        com.apple.security.application-groups: [$(TeamIdentifierPrefix)group.com.onething]
+        # On a Mac an App Group starts with the team's id (none when built without one).
+        WidgetAppGroup: $(TeamIdentifierPrefix)$(WIDGET_APP_GROUP)
   # The Apple TV app: a calm "one thing now" screen for the living room (apple/TV). It syncs with the other devices
   # through the same private gist the phones use, and keeps only a cache. It reuses the phones' view model and sync
   # (the OneThingUI files below, compiled in here) but none of their views, so it never changes how they look.
@@ -133,7 +145,7 @@ targets:
         product: OneThingTV
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.onething.tv
+        PRODUCT_BUNDLE_IDENTIFIER: app.awesomehq.onething
         PRODUCT_NAME: OneThing
         TARGETED_DEVICE_FAMILY: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
@@ -164,7 +176,7 @@ targets:
       - sdk: SwiftUI.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.onething.ios.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: app.awesomehq.onething.widgets
         PRODUCT_NAME: OneThingWidgets
         INFOPLIST_KEY_CFBundleDisplayName: One Thing
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -174,11 +186,11 @@ targets:
       properties:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-        WidgetAppGroup: group.com.onething
+        WidgetAppGroup: group.app.awesomehq.onething
     entitlements:
       path: Support/Widgets-iOS.entitlements
       properties:
-        com.apple.security.application-groups: [group.com.onething]
+        com.apple.security.application-groups: [group.app.awesomehq.onething]
   OneThingWidgets-macOS:
     type: app-extension
     platform: macOS
@@ -202,18 +214,21 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: One Thing
         SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
+        WIDGET_APP_GROUP: group.com.onething
+        # Widgets on a Mac run in the app sandbox: only the App Group is reachable.
+        CODE_SIGN_ENTITLEMENTS: Support/Widgets-macOS.entitlements
+      configs:
+        AppStore:
+          PRODUCT_BUNDLE_IDENTIFIER: app.awesomehq.onething.widgets
+          WIDGET_APP_GROUP: group.app.awesomehq.onething
+          CODE_SIGN_ENTITLEMENTS: Support/Widgets-AppStore.entitlements
+          ARCHS: arm64
     info:
       path: Support/Info-Widgets-macOS.plist
       properties:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-        WidgetAppGroup: $(TeamIdentifierPrefix)group.com.onething
-    # Widgets on a Mac run in the app sandbox: only the App Group is reachable.
-    entitlements:
-      path: Support/Widgets-macOS.entitlements
-      properties:
-        com.apple.security.app-sandbox: true
-        com.apple.security.application-groups: [$(TeamIdentifierPrefix)group.com.onething]
+        WidgetAppGroup: $(TeamIdentifierPrefix)$(WIDGET_APP_GROUP)
 schemes:
   OneThing-iOS:
     build:

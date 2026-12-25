@@ -27,12 +27,14 @@ final class LocalServer {
     enum Failure: Error {
         case notBundled
         case portTaken
+        case folderMissing
         case didNotStart(String)
 
         var reason: String {
             switch self {
             case .notBundled: return "this copy of the app doesn't include the sync server"
             case .portTaken: return "another program uses port \(LocalServer.port)"
+            case .folderMissing: return "your tasks folder can't be opened: choose it again in Settings › Folders on this Mac"
             case let .didNotStart(why): return "the sync server didn't start (\(why))"
             }
         }
@@ -50,6 +52,7 @@ final class LocalServer {
         }
         // A server found already running isn't this app's process: if reads keep failing, it's gone.
         model.onServerLost = { [weak self] in self?.reconnect() }
+        if AppSandbox.isOn { SandboxFolders.shared.whileServerIsStopped = { [weak self] change in await self?.restart(change) } }
         Task { await self.open() }
     }
 
@@ -83,6 +86,15 @@ final class LocalServer {
             await self.open()
             self.reconnecting = false
         }
+    }
+
+    /// A folder changed in Settings (the Mac App Store app): the server stops, the change is made, and it starts again.
+    private func restart(_ change: @MainActor () -> Void) async {
+        while opening { try? await Task.sleep(nanoseconds: 100_000_000) }
+        model?.serverLost("Opening your tasks folder…")
+        await endStartedServer()
+        change()
+        await open()
     }
 
     private func stop() {
@@ -125,6 +137,7 @@ final class LocalServer {
     private func start() async -> Result<ServerClient, Failure> {
         #if arch(arm64)
         await endStartedServer()
+        if AppSandbox.isOn && SandboxFolders.shared.tasksFolderMissing { return .failure(.folderMissing) }
         let probe = ServerClient(baseURL: Self.base, token: "")
         if await probe.isUp() {
             // Most likely the server of this app's last run, stopping (its app is gone): give it time.
@@ -172,13 +185,15 @@ final class LocalServer {
         let process = Process()
         process.executableURL = executable
         var arguments = ["--port", String(port), "--parent-pid", String(ProcessInfo.processInfo.processIdentifier), "--import-legacy"]
-        if !hasGit { arguments.append("--no-history") }
+        // No git in the sandbox: it can only run what the app carries.
+        if AppSandbox.isOn || !hasGit { arguments.append("--no-history") }
         var environment = ProcessInfo.processInfo.environment
         if let given = givenDataFolder {
             // The folder this app reads the token from (`~` expanded), named outright: the server doesn't expand `~`.
             arguments += ["--data", given.path]
             environment["ONETHING_DATA"] = given.path
         }
+        if AppSandbox.isOn { environment.merge(SandboxFolders.shared.serverEnvironment) { _, new in new } }
         process.arguments = arguments
         // Apps opened from the Finder get a short PATH: add where git usually is.
         environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (environment["PATH"] ?? "/usr/bin:/bin")

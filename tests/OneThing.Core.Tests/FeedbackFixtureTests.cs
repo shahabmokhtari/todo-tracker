@@ -37,6 +37,20 @@ public sealed class FeedbackFixtureTests
     }
 
     [Fact]
+    public void The_email_and_the_device_facts_are_only_in_the_part_that_is_never_posted()
+    {
+        var draft = new FeedbackDraft("bug", "It stops", "reply@example.com", "button", Guid.NewGuid().ToString());
+        var body = Feedback.Body(draft, new FeedbackDevice("iOS", "1.0", "7", "iOS 99.1", "iPhone99,9", "tlh-QO", "111x222"))!;
+
+        string[] secrets = ["reply@example.com", "iOS 99.1", "iPhone99,9", "tlh-QO", "111x222"];
+        var kept = body["private"]!.ToJsonString();
+        Assert.All(secrets, s => Assert.Contains(s, kept, StringComparison.Ordinal));
+        body.Remove("private");
+        Assert.All(secrets, s => Assert.DoesNotContain(s, body.ToJsonString(), StringComparison.Ordinal));
+        Assert.Equal(["message", "title", "clientID", "labels", "metadata"], body.Select(p => p.Key));
+    }
+
+    [Fact]
     public void Each_answer_from_the_relay_means_what_the_shared_fixture_says()
     {
         foreach (var o in Fixture["outcomes"]!.AsArray())
@@ -61,6 +75,7 @@ public sealed class FeedbackFixtureTests
         Assert.Equal(Feedback.Texts.Sent, texts["sent"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.Retry, texts["retry"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.Failed, texts["failed"]!.GetValue<string>());
+        Assert.Equal(Feedback.Texts.PublicNotice, texts["publicNotice"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.FinePrint, texts["finePrint"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.ContactHint, texts["contactHint"]!.GetValue<string>());
     }

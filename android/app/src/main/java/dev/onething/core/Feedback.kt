@@ -28,8 +28,10 @@ object Feedback {
     const val SENT_TEXT = "Thanks — we read every note."
     const val RETRY_TEXT = "Couldn’t send — check your connection and try again."
     const val FAILED_TEXT = "Couldn’t send your note: something went wrong on our side. Please try again later."
-    const val FINE_PRINT = "We’ll include the app version, your OS and its version, device model, language and screen size."
-    const val CONTACT_HINT = "Only if you’d like a reply. It’s shown with your note on GitHub."
+    /** Shown with the note, before Send: what becomes public. */
+    const val PUBLIC_NOTICE = "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private."
+    const val FINE_PRINT = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub."
+    const val CONTACT_HINT = "Only if you’d like a reply. It isn’t posted on GitHub."
 
     /** What the note is about: its id (in the label) and what the sheet and the title say. */
     enum class Kind(val id: String, val label: String) {
@@ -104,7 +106,11 @@ object Feedback {
         return dev.onething.core.vault.Net.trimEnd(title.substring(0, title.offsetByCodePoints(0, MAX_TITLE - 1))) + "…"
     }
 
-    /** The request body (keys in the relay's order), or null when there's nothing to send. */
+    /**
+     * The request body (keys in the relay's order), or null when there's nothing to send. The relay posts everything at
+     * the top level on GitHub, for anyone to read: the email and the device facts go only in "private", which is never
+     * posted (a relay that doesn't know it ignores it).
+     */
     fun body(draft: Draft, device: Device, maxMessage: Int = MAX_MESSAGE): JsonObject? {
         val message = cleanMessage(draft.message, maxMessage)
         if (message.isEmpty()) return null
@@ -114,7 +120,6 @@ object Feedback {
         return buildJsonObject {
             put("message", message)
             put("title", title(draft.kind, device.platform, message))
-            if (contact.isNotEmpty()) put("contact", contact)
             put("clientID", draft.clientId)
             put("labels", buildJsonArray {
                 add(JsonPrimitive("kind:${draft.kind.id}"))
@@ -122,11 +127,17 @@ object Feedback {
                 add(JsonPrimitive("source:${draft.source}"))
             })
             put("metadata", buildJsonObject {
-                listOf(
-                    "Platform" to platform, "App version" to version, "OS" to device.os, "Device" to device.device,
-                    "Language" to device.language, "Screen" to device.screen, "Source" to draft.source,
-                ).forEach { (key, value) -> if (!value.isNullOrBlank()) put(key, value) }
+                listOf("Platform" to platform, "App version" to version, "Source" to draft.source)
+                    .forEach { (key, value) -> if (!value.isNullOrBlank()) put(key, value) }
             })
+            val facts = listOf("OS" to device.os, "Device" to device.device, "Language" to device.language, "Screen" to device.screen)
+                .filter { !it.second.isNullOrBlank() }
+            if (contact.isNotEmpty() || facts.isNotEmpty()) {
+                put("private", buildJsonObject {
+                    if (contact.isNotEmpty()) put("contact", contact)
+                    if (facts.isNotEmpty()) put("metadata", buildJsonObject { facts.forEach { (key, value) -> put(key, value) } })
+                })
+            }
         }
     }
 
@@ -186,7 +197,8 @@ class FeedbackClient(
     fun send(draft: Feedback.Draft, device: Feedback.Device): Feedback.Outcome {
         val body = Feedback.body(draft, device) ?: return Feedback.Outcome.FAILED
         if (!sendForReal) {
-            log("Feedback (debug build, not sent): POST $url $body")
+            // The reply address and the device facts stay out of the log.
+            log("Feedback (debug build, not sent): POST $url ${JsonObject(body - "private")}")
             return Feedback.Outcome.SENT
         }
         val headers = linkedMapOf("Authorization" to "Bearer ${Feedback.PUBLIC_KEY}", "Content-Type" to "application/json")

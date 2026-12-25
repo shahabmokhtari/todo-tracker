@@ -8,6 +8,6 @@
 <string>com.apple.widgetkit-extension</string>
 </dict>
 <key>WidgetAppGroup</key>
-<string>group.com.onething</string>
+<string>group.app.awesomehq.onething</string>
 </dict>
 </plist>
