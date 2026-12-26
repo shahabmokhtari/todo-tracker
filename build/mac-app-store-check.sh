@@ -19,7 +19,7 @@ codesign --verify --deep --strict "$app" || fail 'its signature is broken'
 
 keys() { codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -convert json -o - - | python3 -I -c 'import json,sys; print(" ".join(sorted(k for k in json.load(sys.stdin) if k.startswith("com.apple.security."))).replace("com.apple.security.", ""))'; }
 expect() { [ "$(keys "$1")" = "$2" ] || fail "$(basename "$1") has these entitlements: $(keys "$1")"; }
-expect "$app" 'app-sandbox application-groups automation.apple-events files.bookmarks.app-scope files.user-selected.read-write network.client network.server temporary-exception.apple-events'
+expect "$app" 'app-sandbox application-groups automation.apple-events files.bookmarks.app-scope files.downloads.read-write files.user-selected.read-write network.client network.server temporary-exception.apple-events'
 expect "$appex" 'app-sandbox application-groups'
 expect "$server" 'app-sandbox cs.allow-jit inherit'
 

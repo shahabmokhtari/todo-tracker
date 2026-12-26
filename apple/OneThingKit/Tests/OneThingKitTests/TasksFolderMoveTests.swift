@@ -18,6 +18,16 @@ final class TasksFolderMoveTests: XCTestCase {
 
     private func text(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
 
+    func testAFolderInsideTheTasksFolderIsRefusedAndNothingIsCopied() throws {
+        let inside = current.appendingPathComponent("New")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try TasksFolderMove.prepare(current: current, picked: inside)) {
+            XCTAssertEqual($0 as? TasksFolderMove.InsideTasksFolder, TasksFolderMove.InsideTasksFolder())
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inside.path), [])
+        XCTAssertEqual(text(current.appendingPathComponent("Work/Task.md")), "mine")
+    }
+
     func testAnEmptyFolderGetsACopyAndTheOldFolderStays() throws {
         try Data().write(to: picked.appendingPathComponent(".DS_Store"))
         XCTAssertEqual(try TasksFolderMove.prepare(current: current, picked: picked), .copied)

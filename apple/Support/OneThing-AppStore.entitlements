@@ -3,7 +3,8 @@
 <!--
   The Mac App Store build (configuration AppStore): in the App Sandbox. It serves its own window and the browser over
   127.0.0.1 (network.server, network.client), and reads and writes only its container and the folders the person picks
-  (user-selected, kept with app-scope bookmarks: SandboxFolders). Copy to Apple Notes sends Apple Events to Notes alone:
+  (user-selected, kept with app-scope bookmarks: SandboxFolders), plus Downloads, where files saved from its window go.
+  Copy to Apple Notes sends Apple Events to Notes alone:
   Notes offers no scripting access group for making notes, so it takes the temporary exception.
 -->
 <plist version="1.0">
@@ -17,6 +18,8 @@
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+	<key>com.apple.security.files.downloads.read-write</key>
 	<true/>
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
