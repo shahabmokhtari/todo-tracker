@@ -86,10 +86,14 @@ public sealed record CloudEnvironment(Func<string, string?> Variable, string Hom
         return found;
     }
 
-    /// <summary>The iCloud Drive folder (macOS, or iCloud for Windows).</summary>
+    /// <summary>
+    /// The iCloud Drive folder (macOS, or iCloud for Windows). The Mac App Store app names it in <c>ONETHING_ICLOUD</c>:
+    /// in its sandbox the home folder is another one.
+    /// </summary>
     public CloudFolder? ICloud()
     {
-        var root = IsMac ? Path.Combine(Home, "Library", "Mobile Documents", "com~apple~CloudDocs")
+        var root = IsMac && Variable("ONETHING_ICLOUD") is { Length: > 0 } given ? given
+            : IsMac ? Path.Combine(Home, "Library", "Mobile Documents", "com~apple~CloudDocs")
             : IsWindows ? Path.Combine(Home, "iCloudDrive")
             : null;
         return root is not null && DirectoryExists(root) ? new CloudFolder("icloud", "iCloud", root) : null;

@@ -133,6 +133,7 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
             )
+            Text(Feedback.PUBLIC_NOTICE, style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = contact,
                 onValueChange = { contact = it },

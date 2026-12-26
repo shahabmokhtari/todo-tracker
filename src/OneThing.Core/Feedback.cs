@@ -51,8 +51,10 @@ public static class Feedback
         public const string Sent = "Thanks — we read every note.";
         public const string Retry = "Couldn’t send — check your connection and try again.";
         public const string Failed = "Couldn’t send your note: something went wrong on our side. Please try again later.";
-        public const string FinePrint = "We’ll include the app version, your OS and its version, device model, language and screen size.";
-        public const string ContactHint = "Only if you’d like a reply. It’s shown with your note on GitHub.";
+        /// <summary>Shown with the note, before Send: what becomes public.</summary>
+        public const string PublicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private.";
+        public const string FinePrint = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.";
+        public const string ContactHint = "Only if you’d like a reply. It isn’t posted on GitHub.";
 
         public static string For(FeedbackOutcome outcome) => outcome switch
         {
@@ -140,7 +142,11 @@ public static class Feedback
             : string.Concat(title.EnumerateRunes().Take(MaxTitle - 1).Select(r => r.ToString())).TrimEnd() + "…";
     }
 
-    /// <summary>The request body for the relay, or null when there's nothing to send.</summary>
+    /// <summary>
+    /// The request body for the relay, or null when there's nothing to send. The relay posts everything at the top level
+    /// on GitHub, for anyone to read: the email and the device facts go only in <c>private</c>, which is never posted (a
+    /// relay that doesn't know it ignores it).
+    /// </summary>
     /// <exception cref="ArgumentException">An unknown kind or source.</exception>
     public static JsonObject? Body(FeedbackDraft draft, FeedbackDevice device, int maxMessage = MaxMessage)
     {
@@ -169,30 +175,43 @@ public static class Feedback
             ["message"] = message,
             ["title"] = Title($"{kind.Label} · {device.Platform}: ", message),
         };
-        if (CleanContact(draft.Contact) is { Length: > 0 } contact)
-        {
-            body["contact"] = contact;
-        }
-
         body["clientID"] = draft.ClientId;
         body["labels"] = new JsonArray($"kind:{kind.Id}", $"platform:{platform}", $"source:{draft.Source}");
         var metadata = new JsonObject();
-        void Add(string key, string? value)
+        var facts = new JsonObject();
+        static void Add(JsonObject to, string key, string? value)
         {
             if (!string.IsNullOrWhiteSpace(value))
             {
-                metadata[key] = value;
+                to[key] = value;
             }
         }
 
-        Add("Platform", platform);
-        Add("App version", string.IsNullOrWhiteSpace(device.AppVersion) ? null : string.IsNullOrWhiteSpace(device.Build) ? device.AppVersion : $"{device.AppVersion} ({device.Build})");
-        Add("OS", device.Os);
-        Add("Device", device.Device);
-        Add("Language", device.Language);
-        Add("Screen", device.Screen);
-        Add("Source", draft.Source);
+        Add(metadata, "Platform", platform);
+        Add(metadata, "App version", string.IsNullOrWhiteSpace(device.AppVersion) ? null : string.IsNullOrWhiteSpace(device.Build) ? device.AppVersion : $"{device.AppVersion} ({device.Build})");
+        Add(metadata, "Source", draft.Source);
         body["metadata"] = metadata;
+
+        Add(facts, "OS", device.Os);
+        Add(facts, "Device", device.Device);
+        Add(facts, "Language", device.Language);
+        Add(facts, "Screen", device.Screen);
+        var kept = new JsonObject();
+        if (CleanContact(draft.Contact) is { Length: > 0 } contact)
+        {
+            kept["contact"] = contact;
+        }
+
+        if (facts.Count > 0)
+        {
+            kept["metadata"] = facts;
+        }
+
+        if (kept.Count > 0)
+        {
+            body["private"] = kept;
+        }
+
         return body;
     }
 

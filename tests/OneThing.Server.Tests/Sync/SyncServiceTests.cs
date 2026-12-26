@@ -38,6 +38,15 @@ public sealed class CloudDetectionTests
     }
 
     [Fact]
+    public void The_sandboxed_mac_app_says_where_icloud_drive_is()
+    {
+        var given = "/Users/me/Library/Mobile Documents/com~apple~CloudDocs";
+        var env = new CloudEnvironment(n => n == "ONETHING_ICLOUD" ? given : null, "/Users/me/Library/Containers/app/Data", d => d == given, _ => [], IsWindows: false, IsMac: true);
+
+        Assert.Equal(given, env.ICloud()!.Root);
+    }
+
+    [Fact]
     public void A_tasks_folder_already_in_onedrive_is_not_synced_again_through_it()
     {
         var root = Path.Combine(Path.GetTempPath(), "me", "OneDrive - Contoso");

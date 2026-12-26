@@ -50,7 +50,8 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
 
   const sheet = page.locator('#drawer');
   await expect(sheet.locator('.drawer-head')).toContainText('Send feedback');
-  await expect(sheet).toContainText('We’ll include the app version, your OS and its version, device model, language and screen size.');
+  await expect(sheet).toContainText('Your note will be public: it’s posted on GitHub, where anyone can read it');
+  await expect(sheet).toContainText('Those and your email aren’t posted on GitHub.');
   const send = sheet.getByRole('button', { name: 'Send' });
   await expect(send).toBeDisabled();
   // Opened once: a reload doesn't open it again.
@@ -59,7 +60,7 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
   await sheet.getByRole('button', { name: 'Idea' }).click();
   await expect(sheet.getByRole('button', { name: 'Idea' })).toHaveAttribute('aria-pressed', 'true');
   await sheet.getByLabel('Your note').fill('A dark widget, please');
-  await expect(sheet.getByPlaceholder('Only if you’d like a reply. It’s shown with your note on GitHub.')).toBeVisible();
+  await expect(sheet.getByPlaceholder('Only if you’d like a reply. It isn’t posted on GitHub.')).toBeVisible();
   await sheet.getByLabel('Email (optional)').fill('me@example.com');
 
   answers.push(503);
@@ -78,10 +79,13 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
   expect(first.headers.origin).toBeUndefined();
   expect(second.body.clientID).toBe(first.body.clientID);
   expect(first.body.message).toBe('A dark widget, please');
-  expect(first.body.contact).toBe('me@example.com');
+  // The email and the device facts: only in the part the relay never posts.
+  expect(first.body.contact).toBeUndefined();
+  expect(first.body.private.contact).toBe('me@example.com');
+  expect(Object.keys(first.body.private.metadata)).toEqual(['OS', 'Device', 'Language', 'Screen']);
   expect(first.body.title).toMatch(/^Idea · (Windows|macOS|Linux): A dark widget, please$/);
   expect(first.body.labels).toEqual(['kind:idea', `platform:${first.body.metadata.Platform}`, 'source:button']);
-  expect(Object.keys(first.body.metadata)).toEqual(['Platform', 'App version', 'OS', 'Device', 'Language', 'Screen', 'Source']);
+  expect(Object.keys(first.body.metadata)).toEqual(['Platform', 'App version', 'Source']);
   expect(errors).toEqual([]);
 });
 

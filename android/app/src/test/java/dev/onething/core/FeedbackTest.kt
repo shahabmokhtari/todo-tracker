@@ -49,6 +49,7 @@ class FeedbackTest {
         assertEquals(texts.text("sent"), Feedback.SENT_TEXT)
         assertEquals(texts.text("retry"), Feedback.RETRY_TEXT)
         assertEquals(texts.text("failed"), Feedback.FAILED_TEXT)
+        assertEquals(texts.text("publicNotice"), Feedback.PUBLIC_NOTICE)
         assertEquals(texts.text("finePrint"), Feedback.FINE_PRINT)
         assertEquals(texts.text("contactHint"), Feedback.CONTACT_HINT)
         assertEquals(f["kinds"]!!.jsonArray.map { it.jsonObject.text("id") to it.jsonObject.text("label") }, Feedback.Kind.entries.map { it.id to it.label })
@@ -71,6 +72,24 @@ class FeedbackTest {
             assertEquals(name, expected.jsonObject.keys.toList(), body!!.keys.toList())
             assertEquals(name, expected.jsonObject["metadata"]!!.jsonObject.keys.toList(), body["metadata"]!!.jsonObject.keys.toList())
         }
+    }
+
+    @Test
+    fun theEmailAndTheDeviceFactsAreOnlyInThePartThatIsNeverPosted() {
+        val device = Feedback.Device("Android", "1.0", "7", "Android 99", "Pixel 99", "tlh-QO", "111x222")
+        val draft = Feedback.Draft(Feedback.Kind.BUG, "It stops", "reply@example.com", "button", "id-1")
+        val secrets = listOf("reply@example.com", "Android 99", "Pixel 99", "tlh-QO", "111x222")
+        val body = Feedback.body(draft, device)!!
+        val kept = body["private"].toString()
+        val posted = JsonObject(body - "private").toString()
+        for (secret in secrets) {
+            assertTrue(secret, kept.contains(secret))
+            assertFalse(secret, posted.contains(secret))
+        }
+        // Not in a debug build's log either.
+        val logged = mutableListOf<String>()
+        FeedbackClient(transport = { _, _, _ -> error("must not send") }, sendForReal = false, log = { logged += it }).send(draft, device)
+        for (secret in secrets) assertFalse(secret, logged.single().contains(secret))
     }
 
     @Test

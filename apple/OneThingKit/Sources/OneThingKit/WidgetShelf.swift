@@ -30,9 +30,9 @@ public struct WidgetDoneRequest: Equatable, Sendable {
 /// widget that the app hasn't saved yet. Kept out of backups.
 public struct WidgetShelf: Sendable {
     /// The App Group the app and its widgets share: the Info.plist's WidgetAppGroup (on a Mac it starts with the team's
-    /// id when signed with one), else group.com.onething.
+    /// id when signed with one), else group.app.awesomehq.onething.
     public static var appGroup: String {
-        (Bundle.main.object(forInfoDictionaryKey: "WidgetAppGroup") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "group.com.onething"
+        (Bundle.main.object(forInfoDictionaryKey: "WidgetAppGroup") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "group.app.awesomehq.onething"
     }
 
     /// Posted in the app's process when Done was tapped on a widget (the app makes the change at once).

@@ -1,5 +1,5 @@
 {
-  "about": "Send feedback: what every app sends to the issues relay, and what each answer means. A draft (kind, message, optional email, source, the sheet's clientID) plus coarse facts about the device become the request body; never anything from the tasks. The message: control characters removed (except new lines and tabs), trimmed, cut to maxMessage code points (2000 unless the case says), trimmed again; nothing left means nothing to send (body null). The title is \"<Kind> · <Platform>: \" and the message's first line, trimmed; longer than 256 code points (GitHub's limit), it's cut to 255, trimmed, and ends with \"…\" (the whole message is the body). The email: control characters removed (all of them, new lines and tabs too), trimmed, cut to maxContact (200) code points, trimmed again, and left out when nothing is left. Metadata keeps this key order and leaves out what isn't known. Answers: 2xx is sent; 408, 429, 5xx and no answer at all (offline, status null) mean try again with the same clientID; any other 4xx failed. Checked by the C# core (FeedbackFixtureTests), the server (FeedbackApiTests), the web app (feedback.test.mjs), Swift (FeedbackTests) and Kotlin (FeedbackTest).",
+  "about": "Send feedback: what every app sends to the issues relay, and what each answer means. A draft (kind, message, optional email, source, the sheet's clientID) plus coarse facts about the device become the request body; never anything from the tasks. The message: control characters removed (except new lines and tabs), trimmed, cut to maxMessage code points (2000 unless the case says), trimmed again; nothing left means nothing to send (body null). The title is \"<Kind> · <Platform>: \" and the message's first line, trimmed; longer than 256 code points (GitHub's limit), it's cut to 255, trimmed, and ends with \"…\" (the whole message is the body). The email: control characters removed (all of them, new lines and tabs too), trimmed, cut to maxContact (200) code points, trimmed again, and left out when nothing is left. Everything at the top level is public: the relay posts it on GitHub. So the email and the device facts (OS, Device, Language, Screen) go only in \"private\", which is never posted (a relay that doesn't know it ignores it); left out when empty. Metadata keeps this key order and leaves out what isn't known. Answers: 2xx is sent; 408, 429, 5xx and no answer at all (offline, status null) mean try again with the same clientID; any other 4xx failed. Checked by the C# core (FeedbackFixtureTests), the server (FeedbackApiTests), the web app (feedback.test.mjs), Swift (FeedbackTests) and Kotlin (FeedbackTest).",
   "relay": {
     "url": "https://issues.awesomehq.app/v1/issues",
     "publicKey": "pk_gGPPMjRSsuHaXRdgdXvUevvL",
@@ -10,8 +10,9 @@
     "sent": "Thanks — we read every note.",
     "retry": "Couldn’t send — check your connection and try again.",
     "failed": "Couldn’t send your note: something went wrong on our side. Please try again later.",
-    "finePrint": "We’ll include the app version, your OS and its version, device model, language and screen size.",
-    "contactHint": "Only if you’d like a reply. It’s shown with your note on GitHub."
+    "publicNotice": "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private.",
+    "finePrint": "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.",
+    "contactHint": "Only if you’d like a reply. It isn’t posted on GitHub."
   },
   "kinds": [
     { "id": "bug", "label": "Bug" },
@@ -27,10 +28,10 @@
       "body": {
         "message": "The timer stops when I lock the phone.",
         "title": "Bug · iOS: The timer stops when I lock the phone.",
-        "contact": "me@example.com",
         "clientID": "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f",
         "labels": ["kind:bug", "platform:ios", "source:button"],
-        "metadata": { "Platform": "ios", "App version": "1.2.3 (45)", "OS": "iOS 26.1", "Device": "iPhone17,1", "Language": "en-US", "Screen": "393x852", "Source": "button" }
+        "metadata": { "Platform": "ios", "App version": "1.2.3 (45)", "Source": "button" },
+        "private": { "contact": "me@example.com", "metadata": { "OS": "iOS 26.1", "Device": "iPhone17,1", "Language": "en-US", "Screen": "393x852" } }
       }
     },
     {
@@ -42,7 +43,8 @@
         "title": "Idea · iPadOS: A dark widget, please",
         "clientID": "0b6c7a52-1d2e-4f3a-9b8c-7d6e5f4a3b2c",
         "labels": ["kind:idea", "platform:ipados", "source:shake"],
-        "metadata": { "Platform": "ipados", "App version": "1.2.3 (45)", "OS": "iPadOS 26.1", "Device": "iPad16,3", "Language": "de-DE", "Screen": "1032x1376", "Source": "shake" }
+        "metadata": { "Platform": "ipados", "App version": "1.2.3 (45)", "Source": "shake" },
+        "private": { "metadata": { "OS": "iPadOS 26.1", "Device": "iPad16,3", "Language": "de-DE", "Screen": "1032x1376" } }
       }
     },
     {
@@ -54,7 +56,8 @@
         "title": "Other · Android: Thanks for the app!",
         "clientID": "a3e1f2d4-5b6c-4d7e-8f90-1a2b3c4d5e6f",
         "labels": ["kind:other", "platform:android", "source:button"],
-        "metadata": { "Platform": "android", "App version": "2.0", "OS": "Android 15", "Device": "Pixel 9", "Language": "nl-NL", "Source": "button" }
+        "metadata": { "Platform": "android", "App version": "2.0", "Source": "button" },
+        "private": { "metadata": { "OS": "Android 15", "Device": "Pixel 9", "Language": "nl-NL" } }
       }
     },
     {
@@ -66,7 +69,8 @@
         "title": "Bug · Windows: Line one",
         "clientID": "c0ffee00-1234-4abc-8def-0123456789ab",
         "labels": ["kind:bug", "platform:windows", "source:button"],
-        "metadata": { "Platform": "windows", "App version": "1.0.0", "OS": "Windows 10.0.26100", "Device": "x64", "Language": "en-GB", "Screen": "1920x1080", "Source": "button" }
+        "metadata": { "Platform": "windows", "App version": "1.0.0", "Source": "button" },
+        "private": { "metadata": { "OS": "Windows 10.0.26100", "Device": "x64", "Language": "en-GB", "Screen": "1920x1080" } }
       }
     },
     {
@@ -91,7 +95,8 @@
         "title": "Idea · macOS: 😀😀😀 ab",
         "clientID": "11111111-2222-4333-8444-555555555555",
         "labels": ["kind:idea", "platform:macos", "source:page"],
-        "metadata": { "Platform": "macos", "App version": "1.0.0 (7)", "OS": "macOS 15.1", "Device": "Mac14,2", "Language": "en-US", "Source": "page" }
+        "metadata": { "Platform": "macos", "App version": "1.0.0 (7)", "Source": "page" },
+        "private": { "metadata": { "OS": "macOS 15.1", "Device": "Mac14,2", "Language": "en-US" } }
       }
     },
     {
@@ -104,7 +109,8 @@
         "title": "Other · Linux: abc",
         "clientID": "22222222-3333-4444-8555-666666666666",
         "labels": ["kind:other", "platform:linux", "source:qr"],
-        "metadata": { "Platform": "linux", "App version": "1.0.0", "OS": "Linux 6.8", "Device": "arm64", "Language": "fr-FR", "Screen": "2560x1440", "Source": "qr" }
+        "metadata": { "Platform": "linux", "App version": "1.0.0", "Source": "qr" },
+        "private": { "metadata": { "OS": "Linux 6.8", "Device": "arm64", "Language": "fr-FR", "Screen": "2560x1440" } }
       }
     },
     {
@@ -114,10 +120,10 @@
       "body": {
         "message": "Bigger buttons",
         "title": "Idea · Android: Bigger buttons",
-        "contact": "me@example.com",
         "clientID": "44444444-5555-4666-8777-888888888888",
         "labels": ["kind:idea", "platform:android", "source:button"],
-        "metadata": { "Platform": "android", "App version": "2.0 (12)", "OS": "Android 15", "Device": "Pixel 9", "Language": "en-US", "Screen": "412x915", "Source": "button" }
+        "metadata": { "Platform": "android", "App version": "2.0 (12)", "Source": "button" },
+        "private": { "contact": "me@example.com", "metadata": { "OS": "Android 15", "Device": "Pixel 9", "Language": "en-US", "Screen": "412x915" } }
       }
     },
     {
@@ -127,10 +133,10 @@
       "body": {
         "message": "Hello",
         "title": "Other · Web: Hello",
-        "contact": "😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "clientID": "55555555-6666-4777-8888-999999999999",
         "labels": ["kind:other", "platform:web", "source:page"],
-        "metadata": { "Platform": "web", "App version": "1.0.0", "Source": "page" }
+        "metadata": { "Platform": "web", "App version": "1.0.0", "Source": "page" },
+        "private": { "contact": "😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
       }
     },
     {
@@ -142,7 +148,8 @@
         "title": "Bug · iOS: Crash on start",
         "clientID": "66666666-7777-4888-8999-aaaaaaaaaaaa",
         "labels": ["kind:bug", "platform:ios", "source:qr"],
-        "metadata": { "Platform": "ios", "App version": "1.2.3 (45)", "OS": "iOS 26.1", "Device": "iPhone17,1", "Language": "en-US", "Screen": "393x852", "Source": "qr" }
+        "metadata": { "Platform": "ios", "App version": "1.2.3 (45)", "Source": "qr" },
+        "private": { "metadata": { "OS": "iOS 26.1", "Device": "iPhone17,1", "Language": "en-US", "Screen": "393x852" } }
       }
     },
     {

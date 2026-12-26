@@ -8,6 +8,6 @@
 <string>com.apple.widgetkit-extension</string>
 </dict>
 <key>WidgetAppGroup</key>
-<string>$(TeamIdentifierPrefix)group.com.onething</string>
+<string>$(TeamIdentifierPrefix)$(WIDGET_APP_GROUP)</string>
 </dict>
 </plist>

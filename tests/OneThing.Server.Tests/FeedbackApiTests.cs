@@ -55,18 +55,21 @@ public sealed class FeedbackApiTests : IAsyncLifetime
 
         var body = JsonNode.Parse(sent.Body)!.AsObject();
         var platform = Feedback.ThisPlatform();
-        Assert.Equal(["message", "title", "contact", "clientID", "labels", "metadata"], body.Select(p => p.Key));
+        Assert.Equal(["message", "title", "clientID", "labels", "metadata", "private"], body.Select(p => p.Key));
         Assert.Equal("The timer stops when I lock the screen.", body["message"]!.GetValue<string>());
         Assert.Equal($"Bug · {platform}: The timer stops when I lock the screen.", body["title"]!.GetValue<string>());
-        Assert.Equal("me@example.com", body["contact"]!.GetValue<string>());
+        // The email and the device facts: only in the part the relay never posts.
+        Assert.Equal("me@example.com", body["private"]!["contact"]!.GetValue<string>());
         Assert.Equal(id, body["clientID"]!.GetValue<string>());
         Assert.Equal(["kind:bug", $"platform:{platform.ToLowerInvariant()}", "source:button"], body["labels"]!.AsArray().Select(l => l!.GetValue<string>()));
         var metadata = body["metadata"]!.AsObject();
-        Assert.Equal(["Platform", "App version", "OS", "Device", "Language", "Screen", "Source"], metadata.Select(p => p.Key));
-        Assert.Equal(Feedback.ThisOs(), metadata["OS"]!.GetValue<string>());
+        Assert.Equal(["Platform", "App version", "Source"], metadata.Select(p => p.Key));
+        var facts = body["private"]!["metadata"]!.AsObject();
+        Assert.Equal(["OS", "Device", "Language", "Screen"], facts.Select(p => p.Key));
+        Assert.Equal(Feedback.ThisOs(), facts["OS"]!.GetValue<string>());
         Assert.Equal(McpInfo.Version, metadata["App version"]!.GetValue<string>());
-        Assert.Equal("en-US", metadata["Language"]!.GetValue<string>());
-        Assert.Equal("1920x1080", metadata["Screen"]!.GetValue<string>());
+        Assert.Equal("en-US", facts["Language"]!.GetValue<string>());
+        Assert.Equal("1920x1080", facts["Screen"]!.GetValue<string>());
     }
 
     [Fact]
@@ -141,7 +144,7 @@ public sealed class FeedbackApiTests : IAsyncLifetime
         using var app = await AppClientAsync();
         await app.PostAsJsonAsync("/api/plugins/feedback", new { kind = "idea", message = "Hi", clientID = Guid.NewGuid().ToString(), source = "button", language = "<script>", screen = new string('9', 80) });
 
-        var metadata = JsonNode.Parse(Assert.Single(_server.Relay.Requests).Body)!["metadata"]!.AsObject();
+        var metadata = JsonNode.Parse(Assert.Single(_server.Relay.Requests).Body)!["private"]!["metadata"]!.AsObject();
         Assert.False(metadata.ContainsKey("Language"));
         Assert.False(metadata.ContainsKey("Screen"));
     }
@@ -193,11 +196,11 @@ public sealed class FeedbackApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_note_kept_in_the_log_of_a_debug_build_leaves_out_the_email()
+    public async Task A_note_kept_in_the_log_of_a_debug_build_leaves_out_the_email_and_the_device_facts()
     {
         var log = new CapturingLogger();
         var relay = new FeedbackRelay(null!, new FeedbackSettings(FakeRelay.Url, Send: false), log);
-        var body = Feedback.Body(new FeedbackDraft("bug", "The timer stops.", "me@example.com", "button", Guid.NewGuid().ToString()), new FeedbackDevice("Windows", "1.0.0", null, null, null, null, null))!;
+        var body = Feedback.Body(new FeedbackDraft("bug", "The timer stops.", "me@example.com", "button", Guid.NewGuid().ToString()), new FeedbackDevice("Windows", "1.0.0", null, null, "x99", null, null))!;
 
         var answer = await relay.SendAsync(body, TestContext.Current.CancellationToken);
 
@@ -205,7 +208,8 @@ public sealed class FeedbackApiTests : IAsyncLifetime
         var line = Assert.Single(log.Lines);
         Assert.Contains("The timer stops.", line, StringComparison.Ordinal);
         Assert.DoesNotContain("me@example.com", line, StringComparison.Ordinal);
-        Assert.Equal("me@example.com", body["contact"]!.GetValue<string>());
+        Assert.DoesNotContain("x99", line, StringComparison.Ordinal);
+        Assert.Equal("me@example.com", body["private"]!["contact"]!.GetValue<string>());
     }
 
     private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<FeedbackRelay>

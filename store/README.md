@@ -13,7 +13,10 @@ gradient, at the same size: these are the ones to upload).
 | `play-feature-graphic.png` | 1024 × 500 | The Play feature graphic (no alpha) |
 | `play-icon.png` | 512 × 512 | The Play store icon (32-bit PNG, full bleed: Play rounds it), from `build/icons.py` |
 
-Not captured yet: Android's notification shade and widgets, the Mac menu bar glance and desktop widgets (the Mac
+**The iPhone, iPad and Mac sets are from 2026-11-22 (PR #115), before PRs #116 to #118 changed the app: capture them
+again before a submission.** Upload `framed/` (no alpha); the raw ones have an alpha channel, which App Store Connect refuses.
+
+Not captured yet: the Apple TV set, Android's notification shade and widgets, the Mac menu bar glance and desktop widgets (the Mac
 widgets would show the demo board through the App Group an installed One Thing shares, so they need a Mac without it).
 
 The iPhone's I2, I3 and I6 need a tap after launch: I2 is the **Later** menu on the focus card, I3 is Today scrolled
@@ -26,10 +29,13 @@ gallery. For I6, start the app with `SIMCTL_CHILD_ONETHING_WIDGETS=1` as well, s
   for the terminal; a Retina screen). It runs beside an installed One Thing and leaves it as it was.
 * **iPhone and iPad:** a Debug build in a simulator, started with
   `SIMCTL_CHILD_ONETHING_DEMO=1 SIMCTL_CHILD_ONETHING_VIEW=<today|board|plan|reports> [SIMCTL_CHILD_ONETHING_OPEN=1]
-  xcrun simctl launch <udid> com.onething.ios`, the status bar set with
+  xcrun simctl launch <udid> app.awesomehq.onething`, the status bar set with
   `xcrun simctl status_bar <udid> override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4`, then
   `xcrun simctl io <udid> screenshot`. Use an iOS 27 simulator (iPhone 17 Pro Max, iPad Pro 13-inch): the iOS 26.3
   ones draw every emoji as a box.
+* **Apple TV:** a Debug build in an Apple TV simulator, started with `SIMCTL_CHILD_ONETHING_DEMO=1
+  SIMCTL_CHILD_ONETHING_TAB=<now|board|done>`, the same app id, then `simctl io <udid> screenshot`. App Store Connect takes
+  1920 × 1080 or 3840 × 2160, without alpha.
 * **Android:** a debug build on a Pixel emulator, `adb shell am start -n dev.onething/.app.MainActivity --ez demo true`,
   then `adb exec-out screencap -p`. Its demo banner shows in the frame.
 * **The Play icon:** `python3 build/icons.py` writes it with every other icon (pip install cairosvg pillow).

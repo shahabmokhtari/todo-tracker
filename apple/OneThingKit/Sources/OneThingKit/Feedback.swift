@@ -21,8 +21,10 @@ public enum Feedback {
     public static let sentText = "Thanks — we read every note."
     public static let retryText = "Couldn’t send — check your connection and try again."
     public static let failedText = "Couldn’t send your note: something went wrong on our side. Please try again later."
-    public static let finePrint = "We’ll include the app version, your OS and its version, device model, language and screen size."
-    public static let contactHint = "Only if you’d like a reply. It’s shown with your note on GitHub."
+    /// Shown with the note, before Send: what becomes public.
+    public static let publicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private."
+    public static let finePrint = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub."
+    public static let contactHint = "Only if you’d like a reply. It isn’t posted on GitHub."
 
     /// The note as it's sent: control characters gone (new lines and tabs stay), trimmed, at most
     /// <paramref name="maxMessage"/> code points, trimmed again. Empty: nothing to send.
@@ -54,24 +56,24 @@ public enum Feedback {
     /// How long the note is, in code points (what the counter shows).
     public static func length(_ text: String) -> Int { cleanMessage(text, maxMessage: Int.max).unicodeScalars.count }
 
-    /// The request body for a draft (nil: nothing to send).
+    /// The request body for a draft (nil: nothing to send). The relay posts everything at the top level on GitHub, for
+    /// anyone to read: the email and the device facts go only in `private`, which is never posted (a relay that doesn't
+    /// know it ignores it).
     public static func body(_ draft: FeedbackDraft, device: FeedbackDevice, maxMessage: Int = maxMessage, maxContact: Int = maxContact) -> FeedbackBody? {
         let message = cleanMessage(draft.message, maxMessage: maxMessage)
         guard !message.isEmpty else { return nil }
         let contact = cleanContact(draft.contact, maxContact: maxContact)
         let platform = device.platform.lowercased()
         let version = device.appVersion.flatMap(nonEmpty).map { v in device.build.flatMap(nonEmpty).map { "\(v) (\($0))" } ?? v }
-        let metadata: [(String, String)] = [
-            ("Platform", platform), ("App version", version), ("OS", device.os), ("Device", device.device),
-            ("Language", device.language), ("Screen", device.screen), ("Source", draft.source.rawValue),
-        ].compactMap { key, value in value.flatMap(nonEmpty).map { (key, $0) } }
+        func known(_ facts: [(String, String?)]) -> [(String, String)] { facts.compactMap { key, value in value.flatMap(nonEmpty).map { (key, $0) } } }
         return FeedbackBody(
             message: message,
             title: title(draft.kind, platform: device.platform, message: message),
-            contact: contact,
             clientID: draft.clientID,
             labels: ["kind:\(draft.kind.rawValue)", "platform:\(platform)", "source:\(draft.source.rawValue)"],
-            metadata: metadata)
+            metadata: known([("Platform", platform), ("App version", version), ("Source", draft.source.rawValue)]),
+            privateContact: contact,
+            privateMetadata: known([("OS", device.os), ("Device", device.device), ("Language", device.language), ("Screen", device.screen)]))
     }
 
     /// The issue's title: "<Kind> · <Platform>: " and the note's first line, trimmed; longer than `maxTitle` code
@@ -185,32 +187,41 @@ public struct FeedbackDevice: Sendable {
     }
 }
 
-/// The request body, in the relay's key order (metadata keys in order too).
+/// The request body, in the relay's key order (metadata keys in order too). Public but for the `private…` parts.
 public struct FeedbackBody: Sendable, Equatable {
     public var message: String
     public var title: String
-    public var contact: String?
     public var clientID: String
     public var labels: [String]
     public var metadata: [(String, String)]
+    /// The email for a reply: never posted.
+    public var privateContact: String?
+    /// The device facts (OS, Device, Language, Screen): never posted.
+    public var privateMetadata: [(String, String)]
 
     public static func == (a: FeedbackBody, b: FeedbackBody) -> Bool {
-        a.message == b.message && a.title == b.title && a.contact == b.contact && a.clientID == b.clientID && a.labels == b.labels
-            && a.metadata.map(\.0) == b.metadata.map(\.0) && a.metadata.map(\.1) == b.metadata.map(\.1)
+        a.json() == b.json()
     }
 
     /// The JSON, written by hand so the keys keep their order.
-    public func json() -> Data {
+    public func json() -> Data { json(withPrivate: true) }
+
+    /// The public part only (the reply address and the device facts stay out of the log).
+    func publicJSON() -> Data { json(withPrivate: false) }
+
+    private func json(withPrivate: Bool) -> Data {
         func string(_ s: String) -> String {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
             return String(decoding: (try? encoder.encode(s)) ?? Data("\"\"".utf8), as: UTF8.self)
         }
         var parts = ["\"message\":\(string(message))", "\"title\":\(string(title))"]
-        if let contact { parts.append("\"contact\":\(string(contact))") }
         parts.append("\"clientID\":\(string(clientID))")
         parts.append("\"labels\":[\(labels.map(string).joined(separator: ","))]")
-        parts.append("\"metadata\":{\(metadata.map { "\(string($0.0)):\(string($0.1))" }.joined(separator: ","))}")
+        func object(_ facts: [(String, String)]) -> String { "{\(facts.map { "\(string($0.0)):\(string($0.1))" }.joined(separator: ","))}" }
+        parts.append("\"metadata\":\(object(metadata))")
+        let kept = [privateContact.map { "\"contact\":\(string($0))" }, privateMetadata.isEmpty ? nil : "\"metadata\":\(object(privateMetadata))"].compactMap { $0 }
+        if withPrivate, !kept.isEmpty { parts.append("\"private\":{\(kept.joined(separator: ","))}") }
         return Data("{\(parts.joined(separator: ","))}".utf8)
     }
 }
@@ -244,7 +255,7 @@ public struct FeedbackClient: Sendable {
     public func send(_ body: FeedbackBody) async -> FeedbackOutcome {
         let request = request(body)
         guard sendsForReal else {
-            log("Feedback (not sent: a debug build; set \(Feedback.sendVariable)=1 to send) POST \(endpoint.absoluteString) \(String(decoding: body.json(), as: UTF8.self))")
+            log("Feedback (not sent: a debug build; set \(Feedback.sendVariable)=1 to send) POST \(endpoint.absoluteString) \(String(decoding: body.publicJSON(), as: UTF8.self))")
             return .sent
         }
         do {

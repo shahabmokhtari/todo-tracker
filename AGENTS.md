@@ -44,6 +44,10 @@ The solution includes the Windows app, so on Linux and macOS build and test the 
 `for p in Core Server Desktop Cli Tray; do dotnet test --project tests/OneThing.$p.Tests; done`.
 
 - **Swift:** `cd apple/OneThingKit && swift test` (macOS only; CI runs it and builds both apps).
+- **Mac App Store:** `build/mac-app-store.sh <out folder>` builds the sandboxed app (configuration `AppStore`, id
+  `app.awesomehq.onething`, no command line) ad hoc and runs `build/mac-app-store-check.sh`: entitlements, no Homebrew
+  libraries, and the server working in the sandbox. The download (`Release`, `com.onething.macos`) isn't sandboxed. Code
+  that differs asks `AppSandbox.isOn`; folders outside the container come only from `SandboxFolders`.
 - **Android:** `cd android && gradle testDebugUnitTest assembleDebug` (JDK 17, Gradle 8.11, SDK platform 36).
 - **Windows end to end:** `OneThing.exe --smoke-test --smoke-log smoke.log` boots the real app on a temporary board
   and checks that the API and the sidebar see the same data. The system tests drive the real sidebar with UI

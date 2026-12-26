@@ -58,9 +58,9 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
         ArgumentNullException.ThrowIfNull(body);
         if (!settings.Send)
         {
-            // The reply address stays out of the log.
+            // The reply address and the device facts stay out of the log.
             var logged = body.DeepClone().AsObject();
-            logged.Remove("contact");
+            logged.Remove("private");
             LogNotSent(log, settings.RelayUrl, logged);
             return new Answer(FeedbackOutcome.Sent, null, null, "logged");
         }
@@ -122,7 +122,7 @@ public sealed partial class FeedbackPlugin : ITodoPlugin
 {
     public const string Id = "feedback";
 
-    public PluginInfo Info { get; } = new(Id, "Send feedback", "Tell us about a bug or an idea from Settings or the menu. It becomes an issue on One Thing’s GitHub, with only your app version, system and language.", Live: true);
+    public PluginInfo Info { get; } = new(Id, "Send feedback", "Tell us about a bug or an idea from Settings or the menu. Your note becomes a public issue on One Thing’s GitHub; your email and device details aren’t posted.", Live: true);
 
     public string? WebModule => "/js/plugins/feedback.js";
 
