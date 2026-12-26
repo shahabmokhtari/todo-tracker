@@ -72,15 +72,26 @@ public final class SandboxFolders: ObservableObject {
               url != picked[.tasks] else { return }
         await change { [self] in
             do {
-                let outcome = try TasksFolderMove.prepare(current: tasksFolder, picked: url)
+                let wasMissing = tasksFolderMissing
+                let outcome = try TasksFolderMove.prepare(current: wasMissing ? nil : tasksFolder, picked: url)
                 try save(url, as: .tasks)
                 picked[.tasks]?.stopAccessingSecurityScopedResource()
                 picked[.tasks] = url
                 tasksFolderMissing = false
-                message = outcome == .copied ? "Your tasks were copied to \(url.lastPathComponent)." : "Showing the tasks in \(url.lastPathComponent)."
+                message = Self.message(outcome, folder: url.lastPathComponent, wasMissing: wasMissing)
             } catch {
                 message = "Couldn’t use that folder: \(error.localizedDescription) Your tasks are where they were."
             }
+        }
+    }
+
+    private static func message(_ outcome: TasksFolderMove.Outcome, folder: String, wasMissing: Bool) -> String {
+        let earlier = wasMissing ? "Your earlier tasks are in the folder that couldn’t be opened." : "Your earlier tasks are still in the folder you used before."
+        switch outcome {
+        case .copied: return "Your tasks were copied to \(folder)."
+        case .opened: return "Showing the tasks in \(folder)."
+        case .openedOther: return "\(folder) has files, but no One Thing list yet. \(earlier)"
+        case .startedEmpty: return wasMissing ? "\(folder) is empty, so your list starts empty. \(earlier)" : "Your tasks are kept in \(folder) now."
         }
     }
 

@@ -246,8 +246,9 @@ public static class OneThingHost
             TimeZone = options.TimeZone,
             Time = time ?? TimeProvider.System,
 
-            // An old board.json moves into the app's own folder only, never into a folder named for one command.
-            LegacyBoardPath = options.IsVaultOverridden ? null : Path.Combine(options.DataDirectory, "board.json"),
+            // An old board.json moves into the app's own folder only, never into a folder named for one command. The Mac
+            // app asks for its own (--import-legacy) whichever folder it names: the App Store one always names it.
+            LegacyBoardPath = options.IsVaultOverridden && !options.ImportLegacyIntoExisting ? null : Path.Combine(options.DataDirectory, "board.json"),
             ImportLegacyIntoExisting = options.ImportLegacyIntoExisting,
             Watch = options.WatchVault,
             LockDirectory = options.LockDirectoryFor(vault),

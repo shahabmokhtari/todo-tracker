@@ -26,13 +26,27 @@ final class TasksFolderMoveTests: XCTestCase {
     }
 
     func testAFolderWithTasksIsOpenedAsItIs() throws {
-        try FileManager.default.createDirectory(at: picked.appendingPathComponent("Work"), withIntermediateDirectories: true)
+        for folder in ["Work", ".onething"] {
+            try FileManager.default.createDirectory(at: picked.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        try Data("{}".utf8).write(to: picked.appendingPathComponent(".onething/config.json"))
         try Data("theirs".utf8).write(to: picked.appendingPathComponent("Work/Task.md"))
         XCTAssertEqual(try TasksFolderMove.prepare(current: current, picked: picked), .opened)
         XCTAssertEqual(text(picked.appendingPathComponent("Work/Task.md")), "theirs")
     }
 
-    func testNothingToCopyYetJustOpensTheFolder() throws {
-        XCTAssertEqual(try TasksFolderMove.prepare(current: root.appendingPathComponent("none"), picked: picked), .opened)
+    func testAFolderOfOtherNotesIsLeftAloneAndSaysSo() throws {
+        try Data("a note".utf8).write(to: picked.appendingPathComponent("Note.md"))
+        XCTAssertEqual(try TasksFolderMove.prepare(current: current, picked: picked), .openedOther)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: picked.path), ["Note.md"])
+    }
+
+    func testNothingToCopyYetStartsEmpty() throws {
+        XCTAssertEqual(try TasksFolderMove.prepare(current: root.appendingPathComponent("none"), picked: picked), .startedEmpty)
+    }
+
+    func testAFolderThatCantBeOpenedIsNeverStoodInForByAnOlderOne() throws {
+        XCTAssertEqual(try TasksFolderMove.prepare(current: nil, picked: picked), .startedEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: picked.path), [])
     }
 }

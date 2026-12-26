@@ -5,17 +5,24 @@ public enum TasksFolderMove {
     public enum Outcome: Equatable, Sendable {
         /// The picked folder had nothing in it: the tasks were copied there (the old folder stays as it was).
         case copied
-        /// It has files already (another computer's tasks, say): they are shown as they are; nothing was copied.
+        /// It has One Thing's tasks already (another computer's, say): they are shown as they are; nothing was copied.
         case opened
+        /// It has files, but One Thing never kept tasks there (notes, say): nothing was copied, so the list may be empty.
+        case openedOther
+        /// It was empty and there was nothing to copy.
+        case startedEmpty
     }
 
     /// Makes `picked` ready to be the tasks folder. Never changes or removes a file that is already there.
-    public static func prepare(current: URL, picked: URL, files: FileManager = .default) throws -> Outcome {
+    /// `current` is nil when the tasks folder can't be opened: an older one is never copied in its place.
+    public static func prepare(current: URL?, picked: URL, files: FileManager = .default) throws -> Outcome {
         func contents(_ folder: URL) throws -> [URL] {
             try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent != ".DS_Store" }
         }
-        guard try contents(picked).isEmpty else { return .opened }
-        guard files.fileExists(atPath: current.path) else { return .opened }
+        guard try contents(picked).isEmpty else {
+            return files.fileExists(atPath: picked.appendingPathComponent(".onething/config.json").path) ? .opened : .openedOther
+        }
+        guard let current, files.fileExists(atPath: current.path) else { return .startedEmpty }
         var copied: [URL] = []
         do {
             for item in try contents(current) {
@@ -28,6 +35,6 @@ public enum TasksFolderMove {
             for item in copied { try? files.removeItem(at: item) }
             throw error
         }
-        return copied.isEmpty ? .opened : .copied
+        return copied.isEmpty ? .startedEmpty : .copied
     }
 }

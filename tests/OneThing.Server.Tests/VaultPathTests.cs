@@ -53,6 +53,27 @@ public sealed class VaultPathTests : IDisposable
     }
 
     [Fact]
+    public async Task Tasks_the_Mac_app_kept_while_its_server_was_down_join_the_folder_it_names()
+    {
+        // The Mac App Store app always names its folder, and asks for its own board.json (--import-legacy).
+        var locks = Path.Combine(_data, "locks");
+        var options = new OneThingServerOptions { DataDirectory = _data, VaultPath = Path.Combine(_data, "picked"), ImportLegacyIntoExisting = true, WatchVault = false, LockDirectory = locks };
+        using (var store = OneThingHost.OpenVault(options, new SettingsStore(options), TimeProvider.System))
+        {
+            await store.UpdateAsync(b => b.AddTask(new NewTask("Already there"), Actor.User, DateTimeOffset.UtcNow));
+        }
+
+        var board = new TaskBoard();
+        board.AddTask(new NewTask("Added while it was down"), Actor.User, DateTimeOffset.UtcNow);
+        await File.WriteAllTextAsync(Path.Combine(_data, "board.json"), BoardSerializer.Serialize(board), TestContext.Current.CancellationToken);
+
+        using (var store = OneThingHost.OpenVault(options, new SettingsStore(options), TimeProvider.System))
+        {
+            Assert.Equal(["Added while it was down", "Already there"], (await store.ReadAsync(b => b.Items.Select(i => i.Title).ToList())).Order());
+        }
+    }
+
+    [Fact]
     public void A_data_folder_of_its_own_keeps_the_lock_and_history_of_the_tasks_inside_it()
     {
         var options = new OneThingServerOptions { DataDirectory = _data };
