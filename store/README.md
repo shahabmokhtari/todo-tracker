@@ -9,14 +9,15 @@ gradient, at the same size: these are the ones to upload).
 | `screenshots/iphone-6.9` | 1320 × 2868 | I1 Today, I2 Later, I3 Workstreams, I5 Board, I6 widgets |
 | `screenshots/ipad-13` | 2064 × 2752 | P1 Today, P2 details, P3 Board, P4 Plan, P5 Reports |
 | `screenshots/mac` | 2880 × 1800 | M1 Today, M2 details, M3 Board, M4 Plan, M5 Reports, M6 Today in dark |
+| `screenshots/apple-tv` | 3840 × 2160 | T1 Now, T2 Board, T3 Done |
 | `screenshots/android-phone` | 1080 × 2400 | A1 Today, A2 Later, A4 Board, A5 details |
 | `play-feature-graphic.png` | 1024 × 500 | The Play feature graphic (no alpha) |
 | `play-icon.png` | 512 × 512 | The Play store icon (32-bit PNG, full bleed: Play rounds it), from `build/icons.py` |
 
-**The iPhone, iPad and Mac sets are from 2026-11-22 (PR #115), before PRs #116 to #118 changed the app: capture them
-again before a submission.** Upload `framed/` (no alpha); the raw ones have an alpha channel, which App Store Connect refuses.
+The sets are from 2026-12-29, all but I6: that one is from 2026-11-22, and the widgets haven't changed since.
+Upload `framed/` (no alpha); the raw ones have an alpha channel, which App Store Connect refuses.
 
-Not captured yet: the Apple TV set, Android's notification shade and widgets, the Mac menu bar glance and desktop widgets (the Mac
+Not captured yet: Android's notification shade and widgets, the Mac menu bar glance and desktop widgets (the Mac
 widgets would show the demo board through the App Group an installed One Thing shares, so they need a Mac without it).
 
 The iPhone's I2, I3 and I6 need a tap after launch: I2 is the **Later** menu on the focus card, I3 is Today scrolled
@@ -25,6 +26,10 @@ gallery. For I6, start the app with `SIMCTL_CHILD_ONETHING_WIDGETS=1` as well, s
 
 ## Making them again
 
+* **The hour:** the demo greets you by the clock. When it isn't morning, pass a time zone where it is: `DEMO_TZ=Asia/Dubai` to
+  `capture-mac.sh`, `SIMCTL_CHILD_TZ=Asia/Dubai` to a simulator. The iPad's status bar shows the date too: give
+  `status_bar --time` a full date (`2026-12-30T17:41:00.000Z`) that matches the app's, in a call of its own after the rest
+  (else the weekday is wrong).
 * **Mac:** `store/capture-mac.sh` builds a Debug app and captures each view in a 1440 × 900 window (Screen Recording
   for the terminal; a Retina screen). It runs beside an installed One Thing and leaves it as it was.
 * **iPhone and iPad:** a Debug build in a simulator, started with
