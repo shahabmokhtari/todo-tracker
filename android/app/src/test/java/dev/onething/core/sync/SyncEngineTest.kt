@@ -97,6 +97,27 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aFolderMarkedAsAnUnfinishedCopyAfterItSyncedIsntTakenAsDeleted() {
+        val a = folderDevice("Laptop")
+        val b = folderDevice("Phone")
+        a.store.update { it.addTask(NewTask("Keep me", groupId = it.groups[0].id), Actor.USER, now) }
+        a.sync()
+        b.sync()
+        a.sync()
+        val mark = File(a.root, "Work/.onething-unfinished-copy")
+        mark.writeText("")
+        val failure = runCatching { a.sync() }.exceptionOrNull()
+        assertTrue("$failure", failure is java.io.IOException && failure.message!!.contains("Sync waits"))
+        b.sync()
+        assertEquals(listOf("Keep me"), b.titles())
+        mark.delete()
+        a.sync()
+        b.sync()
+        assertEquals(listOf("Keep me"), a.titles())
+        assertEquals(listOf("Keep me"), b.titles())
+    }
+
+    @Test
     fun aGistIsCheckedWithItsETag() {
         val github = FakeGitHub()
         var gistId: String? = null

@@ -54,6 +54,31 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(again.skipped)
     }
 
+    func testAFolderMarkedAsAnUnfinishedCopyAfterItSyncedIsntTakenAsDeleted() async throws {
+        let temp = TempDir()
+        let (a, b) = try pair(temp) { FolderRemote(root: temp.url.appendingPathComponent("shared")) }
+        let id = try a.store.update { try $0.addTask(NewTask("Keep me"), now: self.now).id }
+        try await a.engine.sync()
+        try await b.engine.sync()
+        try await a.engine.sync()
+        let rel = try XCTUnwrap(a.store.path(of: id))
+        let mark = a.vault.appendingPathComponent(rel).deletingLastPathComponent().appendingPathComponent(VaultFiles.unfinishedCopyMark)
+        try Data().write(to: mark)
+        do {
+            try await a.engine.sync()
+            XCTFail("synced as if they were deleted")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Sync waits"), error.localizedDescription)
+        }
+        try await b.engine.sync()
+        XCTAssertEqual(try b.titles(), ["Keep me"])
+        try FileManager.default.removeItem(at: mark)
+        try await a.engine.sync()
+        try await b.engine.sync()
+        XCTAssertEqual(try a.titles(), ["Keep me"])
+        XCTAssertEqual(try b.titles(), ["Keep me"])
+    }
+
     func testEditsOnBothSidesMergeAndADeleteGoesToTheTrash() async throws {
         let temp = TempDir()
         let (a, b) = try pair(temp) { FolderRemote(root: temp.url.appendingPathComponent("shared")) }

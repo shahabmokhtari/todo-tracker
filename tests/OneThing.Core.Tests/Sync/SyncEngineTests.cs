@@ -173,6 +173,29 @@ public sealed class SyncEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_marked_as_an_unfinished_copy_after_it_synced_isnt_taken_as_deleted()
+    {
+        var laptop = Add("Laptop");
+        var desktop = Add("Desktop");
+        await laptop.AddTask("Keep me");
+        await Settle();
+        var mark = Path.Combine(Path.GetDirectoryName(laptop.File("Keep me"))!, OneThing.Core.Vault.VaultFiles.UnfinishedCopyMark);
+        File.WriteAllText(mark, "");
+        laptop.Store.MarkDirty();
+
+        var waits = await Assert.ThrowsAsync<IOException>(laptop.Sync);
+        Assert.Contains("Sync waits", waits.Message, StringComparison.Ordinal);
+        await desktop.Sync();
+        Assert.Contains("Keep me", await desktop.Titles());
+
+        File.Delete(mark);
+        laptop.Store.MarkDirty();
+        await Settle();
+        Assert.Contains("Keep me", await laptop.Titles());
+        Assert.Contains("Keep me", await desktop.Titles());
+    }
+
+    [Fact]
     public async Task A_page_too_big_to_sync_isnt_taken_as_deleted_by_the_other_devices()
     {
         var laptop = Add("Laptop");

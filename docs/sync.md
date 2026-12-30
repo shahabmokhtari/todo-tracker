@@ -39,6 +39,9 @@ turn sync off.
   left to do, but "not found" only counts as deleted in the account whose gist it was. When One Thing doesn't know which gist it was
   it doesn't guess. If GitHub's answer to making it was lost, the Sync panel keeps saying so until you turn the sync on, sync once and
   turn it off again (that finds the gist); if an older version left it out, it says once what to look for.
+* **Cloud drives** work the same way: the folder that was used is remembered, also when another account is added or the automatic
+  choice moves to another drive. For a drive that isn't on this computer any more, the Sync panel says so once, when you change how it syncs;
+  on another computer you can **Forget** this one.
 * **A gist is secret, not locked:** it isn't listed, but anyone with its link can open it, and GitHub keeps its earlier versions
   until you delete it. One Thing asks GitHub right before each write whether it's still private and looks again in the answer.
   GitHub can't be told to write *only if* it's private, so a gist made public in that moment can still get one write; sync then pauses and says so.

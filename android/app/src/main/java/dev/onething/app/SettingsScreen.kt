@@ -104,6 +104,9 @@ fun SettingsScreen(vm: BoardViewModel, onClose: () -> Unit, onFeedback: () -> Un
                     HorizontalDivider()
                     Setting("Feedback", "Found a bug or have an idea? Tell us: we read every note.") {
                         OutlinedButton(onClick = onFeedback) { Text("Send feedback…") }
+                        TextButton(onClick = {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://onething.awesomehq.app/privacy")))
+                        }) { Text("Privacy policy") }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text("Shake to send feedback", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             androidx.compose.material3.Switch(checked = vm.shakeToFeedback, onCheckedChange = { vm.chooseShakeToFeedback(it) })

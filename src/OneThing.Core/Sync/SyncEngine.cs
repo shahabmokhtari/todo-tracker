@@ -185,6 +185,15 @@ public sealed class SyncEngine : IDisposable
         // but an unchanged place still costs next to nothing to check).
         var known = reading ? _state.RemoteVersion : _state.SeenVersion;
         var local = await _store.ReadSyncAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var gone in _state.PublishedEntries.Where(e => !local.Entries.ContainsKey(e.Key) && e.Path is not null))
+        {
+            if (_store.HiddenInUnfinishedCopy(gone.Path) is { } folder)
+            {
+                // Left out, they would look deleted, and the other devices would trash their copies.
+                throw new IOException($"\"{folder}\" has the hidden file .onething-unfinished-copy in it, so One Thing leaves that folder alone and can't see the tasks you had there. Sync waits, so your other devices keep them. Delete that hidden file if the folder is yours, or move the folder's files somewhere else.");
+            }
+        }
+
         var remote = await _remote.ReadAsync(_state.DeviceId, known, cancellationToken).ConfigureAwait(false);
         if (!reading && remote is { Partial: false })
         {

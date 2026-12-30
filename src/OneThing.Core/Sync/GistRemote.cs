@@ -80,7 +80,7 @@ public sealed class GistRemote : ISyncRemote
             return;
         }
 
-        if (!await CheckPrivateAsync(id, cancellationToken).ConfigureAwait(false))
+        if (!await CheckPrivateAsync(id, cancellationToken, $"device-{device}.json").ConfigureAwait(false))
         {
             return;
         }
@@ -262,11 +262,12 @@ public sealed class GistRemote : ISyncRemote
 
     /// <summary>
     /// Asked right before every write: the gist is still the sync gist, and still private (it can be made public on
-    /// github.com at any time). Otherwise nothing is sent. False: it was deleted, and it's the only one wanted.
+    /// github.com at any time). Otherwise nothing is sent. False: it was deleted, and it's the only one wanted; or it
+    /// doesn't have <paramref name="file"/>.
     /// </summary>
-    private async Task<bool> CheckPrivateAsync(string id, CancellationToken cancellationToken)
+    private async Task<bool> CheckPrivateAsync(string id, CancellationToken cancellationToken, string? file = null)
     {
-        var tag = _checkedTag is { } known && EntityTagHeaderValue.TryParse(known, out var parsed) ? parsed : null;
+        var tag = file is null && _checkedTag is { } known && EntityTagHeaderValue.TryParse(known, out var parsed) ? parsed : null;
         using var response = await SendAsync(HttpMethod.Get, $"/gists/{id}", null, cancellationToken, tag).ConfigureAwait(false);
         if (tag is not null && response.StatusCode == HttpStatusCode.NotModified)
         {
@@ -275,7 +276,13 @@ public sealed class GistRemote : ISyncRemote
 
         if (_only is { } only && response.StatusCode == HttpStatusCode.NotFound)
         {
-            await RequireAccountAsync(only.Account, cancellationToken).ConfigureAwait(false);
+            // Whose it was isn't known (an older version didn't write it down): anyone with a secret gist's id can open it,
+            // so one that isn't found was deleted.
+            if (only.Account is { } whose)
+            {
+                await RequireAccountAsync(whose, cancellationToken).ConfigureAwait(false);
+            }
+
             return false;
         }
 
@@ -288,19 +295,14 @@ public sealed class GistRemote : ISyncRemote
 
         RequirePrivate(gist);
         _checkedTag = response.Headers.ETag?.ToString();
-        return true;
+        return file is null || gist?["files"]?[file] is not null;
     }
 
     private const string OtherAccount = "that gist belongs to another GitHub account than the one signed in now: sign in to that one again";
 
     /// <summary>GitHub says "not found" for what's deleted and for what this account may not see: only its own account can tell.</summary>
-    private async Task RequireAccountAsync(string? account, CancellationToken cancellationToken)
+    private async Task RequireAccountAsync(string account, CancellationToken cancellationToken)
     {
-        if (account is null)
-        {
-            throw new InvalidOperationException("GitHub doesn't find that gist, and One Thing doesn't know which account it was in, so it can't tell whether it was deleted");
-        }
-
         using var response = await SendAsync(HttpMethod.Get, "/user", null, cancellationToken).ConfigureAwait(false);
         await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
         var user = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));

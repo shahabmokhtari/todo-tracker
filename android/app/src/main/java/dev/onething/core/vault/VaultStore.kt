@@ -665,6 +665,7 @@ class VaultStore(
     }
 
     private fun moveTaskFile(from: String, to: String, undo: ArrayDeque<() -> Unit>) {
+        ensureNotInUnfinishedCopy(to)
         val source = full(from)
         val target = full(to)
         target.parentFile?.mkdirs()
@@ -1307,14 +1308,22 @@ class VaultStore(
 
     /** What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted). */
     private fun ensureNotInUnfinishedCopy(rel: String) {
-        var folder = rel.substringBeforeLast('/', "")
-        while (folder.isNotEmpty()) {
-            if (isUnfinishedCopy(full(folder))) {
-                throw IOException("\"$folder\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
-            }
-            folder = folder.substringBeforeLast('/', "")
+        unfinishedCopyAround(rel)?.let { folder ->
+            throw IOException("\"$folder\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
         }
     }
+
+    private fun unfinishedCopyAround(rel: String): String? {
+        var folder = rel.substringBeforeLast('/', "")
+        while (folder.isNotEmpty()) {
+            if (isUnfinishedCopy(full(folder))) return folder
+            folder = folder.substringBeforeLast('/', "")
+        }
+        return null
+    }
+
+    /** The unfinished copy a file is in, when the file is there: not listed any more, but not deleted either. */
+    internal fun hiddenInUnfinishedCopy(rel: String): String? = if (full(rel).exists()) unfinishedCopyAround(rel) else null
 
     private fun topFolders(): List<String> = (root.listFiles() ?: emptyArray()).filter { it.isDirectory && isGroupFolder(it.name) && !isUnfinishedCopy(it) }.map { it.name }.sorted()
 

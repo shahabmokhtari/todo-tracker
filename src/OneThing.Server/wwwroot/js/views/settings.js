@@ -332,7 +332,8 @@ export function createSettingsView(ctx) {
         h('button', { class: 'btn', type: 'button', onclick: () => openFeedback(ctx.pluginHost, 'button') }, icon('chat', { size: 16 }), 'Send feedback…'),
         h('p', { class: 'muted small' }, `${FEEDBACK.publicNotice} ${FEEDBACK.finePrint}`)) : null,
       plugins(list),
-      section('keys', 'Keyboard', null, h('dl', { class: 'shortcuts' }, ...SHORTCUTS.flatMap(([keys, what]) => [h('dt', null, h('kbd', null, keys)), h('dd', null, what)])))));
+      section('keys', 'Keyboard', null, h('dl', { class: 'shortcuts' }, ...SHORTCUTS.flatMap(([keys, what]) => [h('dt', null, h('kbd', null, keys)), h('dd', null, what)]))),
+      h('p', { class: 'muted small' }, h('a', { href: 'https://onething.awesomehq.app/privacy', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'))));
   }
 
   async function load() {

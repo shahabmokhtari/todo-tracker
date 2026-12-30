@@ -62,7 +62,7 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
             var logged = body.DeepClone().AsObject();
             logged.Remove("private");
             LogNotSent(log, settings.RelayUrl, logged);
-            return new Answer(FeedbackOutcome.Sent, null, null, "logged");
+            return new Answer(FeedbackOutcome.Sent, null, "NOT-SENT", "logged");
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.RelayUrl)

@@ -161,6 +161,13 @@ final class TasksFolderMoveTests: XCTestCase {
         XCTAssertFalse(try synced().contains { $0.hasPrefix("_Notes/old/") })
     }
 
+    func testWhatWasSetAsideCantBeChosenAsTheTasksFolder() throws {
+        try failAfterTheFirstFolder { _ in }
+        XCTAssertThrowsError(try TasksFolderMove.prepare(current: current, picked: picked.appendingPathComponent(aside))) {
+            XCTAssertTrue($0 is TasksFolderMove.IsUnfinishedCopy, "\($0)")
+        }
+    }
+
     /// Dragged among the tasks, where folders are read: its tasks and their rich text still aren't ours to show, sync or change.
     func testWhatWasSetAsideIsLeftAloneAmongTheTasks() throws {
         let fm = FileManager.default

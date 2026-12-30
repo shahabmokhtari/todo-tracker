@@ -30,6 +30,11 @@ public enum TasksFolderMove {
         }
     }
 
+    /// The picked folder is itself what an earlier copy left: it may have only some of the tasks.
+    struct IsUnfinishedCopy: LocalizedError {
+        var errorDescription: String? { "That’s what an earlier copy that didn’t finish left, so it may have only some of your tasks. Choose another folder." }
+    }
+
     /// An earlier copy ended halfway (the app was closed, or the Mac lost power): the folder has only some of the tasks.
     struct CutShort: LocalizedError {
         var place: String
@@ -60,6 +65,7 @@ public enum TasksFolderMove {
         func contents(_ folder: URL) throws -> [URL] {
             try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent != ".DS_Store" && !isAside($0) }
         }
+        if files.fileExists(atPath: picked.appendingPathComponent(VaultFiles.unfinishedCopyMark).path) { throw IsUnfinishedCopy() }
         let left = try showLeftovers(in: picked)
         guard try contents(picked).isEmpty else {
             let isOneThings = files.fileExists(atPath: picked.appendingPathComponent(".onething/config.json").path)

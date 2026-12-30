@@ -5,9 +5,12 @@ namespace OneThing.Server.Plugins.Sync;
 /// <summary>Whether a provider can be used here, and where it syncs (or why not).</summary>
 public sealed record SyncAvailability(bool Available, string Detail);
 
+/// <summary>A cloud drive that was used isn't on this computer now.</summary>
+public sealed class SyncPlaceGoneException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// Exactly where this computer's tasks were put, to take them out later whatever is chosen or signed in by then.
-/// <paramref name="Id"/> and <paramref name="Account"/>: the gist and whose it is (null where the library says it all).
+/// <paramref name="Id"/> and <paramref name="Account"/>: the gist and whose it is, or the folder in a cloud drive.
 /// </summary>
 public sealed record SyncSpot(string Library, string? Id = null, string? Account = null);
 
@@ -43,6 +46,14 @@ public interface ISyncProvider
 
     /// <summary>Where this computer's tasks are now for a library; null: nowhere this knows of.</summary>
     SyncSpot? Spot(string library) => new(library);
+
+    /// <summary>Spots this place moved away from by itself (to an older gist of the same name), with this computer's tasks still there.</summary>
+    IReadOnlyList<SyncSpot> LeftBehind(string library) => [];
+
+    /// <summary>Those are written down elsewhere now.</summary>
+    void ForgetLeftBehind(string library, IReadOnlyList<SyncSpot> noted)
+    {
+    }
 
     /// <summary>This computer's tasks may be at a spot it doesn't know: it was being made, and the answer never came.</summary>
     bool MayBeAtUnknownSpot(string library) => false;
@@ -172,7 +183,19 @@ public abstract class CloudDriveProvider(CloudEnvironment environment) : ISyncPr
     public ISyncRemote CreateRemote(string vaultRoot, string library)
     {
         var available = Check(vaultRoot);
-        return available.Available ? new FolderRemote(Path.Combine(available.Detail, library)) : throw new InvalidOperationException(available.Detail);
+        return available.Available ? new FolderRemote(Path.Combine(available.Detail, library)) : throw new SyncPlaceGoneException(available.Detail);
+    }
+
+    /// <summary>The folder used then, which needn't be the one picked now (another account was added, say).</summary>
+    public ISyncRemote RemoteAt(string vaultRoot, SyncSpot spot)
+    {
+        ArgumentNullException.ThrowIfNull(spot);
+        if (spot.Id is not { } folder)
+        {
+            return CreateRemote(vaultRoot, spot.Library);
+        }
+
+        return Folders().Any(f => Cloud.IsInside(folder, f.Root)) ? new FolderRemote(folder) : throw new SyncPlaceGoneException($"{folder} isn't on this computer now");
     }
 
     protected abstract IReadOnlyList<CloudFolder> Folders();

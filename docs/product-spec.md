@@ -648,8 +648,8 @@ undo. A chat stays with the agent or model it began with. Details: [`docs/plugin
 ### Send feedback
 One sheet on every platform (the **Send feedback** plugin): kind chips **Bug**, **Idea**, **Other**; a multiline note
 (at most 2000 code points, a counter in the last 200); an optional email hinted *Only if you’d like a reply. It isn’t posted on GitHub.*;
-under the note, always shown, *Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your
-platform. Leave out anything private.*; the fine print *We also get your OS version, device model, language and screen size. Those
+under the note, always shown, *Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version,
+your platform and how you opened this sheet. Leave out anything private.*; the fine print *We also get your OS version, device model, language and screen size. Those
 and your email aren’t posted on GitHub.*; **Send**. Each note has a UUID v4
 `clientID`, sent again while the same note (kind, text and email as sent) is tried again; edited after a try, it gets a new one,
 so an answer is never about an earlier text or address. The relay keeps one note per id. It files at least once: a crash between

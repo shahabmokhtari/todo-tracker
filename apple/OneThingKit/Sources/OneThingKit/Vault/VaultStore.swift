@@ -709,6 +709,7 @@ public final class VaultStore {
     }
 
     private func moveTaskFile(_ from: String, _ to: String, _ undo: inout [() throws -> Void]) throws {
+        try ensureNotInUnfinishedCopy(to)
         let source = full(from), target = full(to)
         try VaultFiles.makeDirectories((target as NSString).deletingLastPathComponent)
         if fm.fileExists(atPath: source) {
@@ -1189,6 +1190,7 @@ public final class VaultStore {
         var result: [String] = []
         var pending: [String] = plainEntries("").filter { isPlainDirectory($0) }
         while let dir = pending.popLast() {
+            if isUnfinishedCopy(dir) { continue }
             for name in (try? fm.contentsOfDirectory(atPath: full(dir))) ?? [] {
                 let rel = dir + "/" + name
                 if name.oStarts(".") && name.oEnds(".icloud") && name.u16 > 8 {
@@ -1386,15 +1388,23 @@ public final class VaultStore {
 
     /// What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted).
     private func ensureNotInUnfinishedCopy(_ rel: String) throws {
+        if let folder = unfinishedCopyAround(rel) {
+            throw SyncDataError("\"\(folder)\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
+        }
+    }
+
+    private func unfinishedCopyAround(_ rel: String) -> String? {
         var parts = rel.oSplit("/").dropLast()
         while !parts.isEmpty {
             let folder = parts.joined(separator: "/")
-            if isUnfinishedCopy(folder) {
-                throw SyncDataError("\"\(folder)\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
-            }
+            if isUnfinishedCopy(folder) { return folder }
             parts = parts.dropLast()
         }
+        return nil
     }
+
+    /// The unfinished copy a file is in, when the file is there: not listed any more, but not deleted either.
+    func hiddenInUnfinishedCopy(_ rel: String) -> String? { isPresent(rel) ? unfinishedCopyAround(rel) : nil }
 
     private func topFolders() -> [String] {
         ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter { Self.isGroupFolder($0) && dirExists(full($0)) && !isUnfinishedCopy($0) }

@@ -74,8 +74,7 @@ public sealed class GistSyncProvider(OneThingServerOptions options) : ISyncProvi
 
     private void SaveMaking(string library, bool making)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(IdPath(library))!);
-        File.WriteAllText(IdPath(library), (making ? new JsonObject { ["id"] = string.Empty, ["making"] = "yes" } : new JsonObject { ["id"] = string.Empty }).ToJsonString());
+        SaveFile(library, making ? new JsonObject { ["id"] = string.Empty, ["making"] = "yes" } : new JsonObject { ["id"] = string.Empty }, Left(library));
     }
 
     public SyncSpot? Spot(string library) => LoadId(library) is { Length: > 0 } id ? new SyncSpot(library, id, Load(library, "account")) : null;
@@ -105,8 +104,61 @@ public sealed class GistSyncProvider(OneThingServerOptions options) : ISyncProvi
             return;
         }
 
+        var left = Left(library);
+        if (id.Length > 0 && LoadId(library) is { Length: > 0 } before && before != id)
+        {
+            // An older gist of the same name is used from now on: this computer's tasks are still in this one.
+            left = [.. left, new SyncSpot(library, before, Load(library, "account"))];
+        }
+
+        SaveFile(library, account is null ? new JsonObject { ["id"] = id } : new JsonObject { ["id"] = id, ["account"] = account }, left);
+    }
+
+    private void SaveFile(string library, JsonObject content, List<SyncSpot> left)
+    {
+        if (left.Count > 0)
+        {
+            content["left"] = new JsonArray([.. left.Select(s => (JsonNode)new JsonObject { ["id"] = s.Id, ["account"] = s.Account })]);
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(IdPath(library))!);
-        File.WriteAllText(IdPath(library), (account is null ? new JsonObject { ["id"] = id } : new JsonObject { ["id"] = id, ["account"] = account }).ToJsonString());
+        File.WriteAllText(IdPath(library), content.ToJsonString());
+    }
+
+    public IReadOnlyList<SyncSpot> LeftBehind(string library) => Left(library);
+
+    public void ForgetLeftBehind(string library, IReadOnlyList<SyncSpot> noted)
+    {
+        if (Saved(library) is { } saved)
+        {
+            var rest = Left(library).Except(noted).ToList();
+            saved.Remove("left");
+            SaveFile(library, saved, rest);
+        }
+    }
+
+    private List<SyncSpot> Left(string library)
+    {
+        try
+        {
+            return [.. (Saved(library)?["left"]?.AsArray() ?? []).Select(s => new SyncSpot(library, s?["id"]?.GetValue<string>(), s?["account"]?.GetValue<string>())).Where(s => s.Id is { Length: > 0 })];
+        }
+        catch (InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    private JsonObject? Saved(string library)
+    {
+        try
+        {
+            return File.Exists(IdPath(library)) ? JsonNode.Parse(File.ReadAllText(IdPath(library))) as JsonObject : null;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException)
+        {
+            return null;
+        }
     }
 
     private string? LoadId(string library) => Load(library, "id");

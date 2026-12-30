@@ -155,8 +155,11 @@ public sealed class SyncService : IDisposable
         }
 
         var usedBefore = Chosen().Select(u => u.Provider).ToList();
-        Save(new() { ["modes"] = string.Empty, ["provider"] = choice, ["retiring"] = Retire() });
-        if (await RetirePendingAsync(cancellationToken).ConfigureAwait(false) is { } problem)
+        lock (_settingsLock)
+        {
+            Save(new() { ["modes"] = string.Empty, ["provider"] = choice, ["retiring"] = Retire() });
+        }
+        if (await RetirePendingAsync(true, cancellationToken).ConfigureAwait(false) is { } problem)
         {
             SetProblem(problem);
         }
@@ -187,14 +190,17 @@ public sealed class SyncService : IDisposable
 
         var usedBefore = Chosen().Select(u => u.Provider).ToList();
         modes[provider] = parsed;
-        var changes = new Dictionary<string, string> { ["modes"] = string.Join(';', modes.Select(m => $"{m.Key}={ModeName(m.Value)}")), ["retiring"] = Retire() };
-        if (Choice == "off")
+        lock (_settingsLock)
         {
-            changes["provider"] = "auto";
-        }
+            var changes = new Dictionary<string, string> { ["modes"] = string.Join(';', modes.Select(m => $"{m.Key}={ModeName(m.Value)}")), ["retiring"] = Retire() };
+            if (Choice == "off")
+            {
+                changes["provider"] = "auto";
+            }
 
-        Save(changes);
-        if (await RetirePendingAsync(cancellationToken).ConfigureAwait(false) is { } problem)
+            Save(changes);
+        }
+        if (await RetirePendingAsync(true, cancellationToken).ConfigureAwait(false) is { } problem)
         {
             SetProblem(problem);
         }
@@ -251,7 +257,7 @@ public sealed class SyncService : IDisposable
         var written = Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write)).Select(u => u.Provider).Where(p => Here(p) || Left(p)).ToList();
         if (Choice == "auto" && Modes().Count == 0)
         {
-            written.AddRange(Providers.Where(p => p.Automatic && !written.Contains(p) && !Here(p) && Left(p)));
+            written.AddRange(Providers.Where(p => p.Automatic && !written.Contains(p) && Left(p)));
         }
 
         return written;
@@ -269,8 +275,57 @@ public sealed class SyncService : IDisposable
     /// <summary>What is written now, added to what waits: saved together with the change that may end it.</summary>
     private string Retire()
     {
-        var library = Library;
-        return Write([.. Pending(), .. Written().Select(p => new Retiring(p.Id, p.Spot(library) ?? new SyncSpot(library), StateFor(p).DeviceId is { Length: > 0 } self ? self : null))]);
+        TakeLeftBehind();
+        return Write([.. Pending(), .. Written().Select(p => Leaving(p, LastSpot(p)))]);
+    }
+
+    private Retiring Leaving(ISyncProvider place, SyncSpot spot) => new(place.Id, spot, StateFor(place).DeviceId is { Length: > 0 } self ? self : null);
+
+    private const string FolderIdentity = "folder:";
+
+    /// <summary>Where this computer's tasks were last put (a cloud drive's folder can be another one by now).</summary>
+    private SyncSpot LastSpot(ISyncProvider place)
+    {
+        var spot = place.Spot(Library) ?? new SyncSpot(Library);
+        return spot.Id is null && StateFor(place) is { Published: not null, RemoteIdentity: { } at } && at.StartsWith(FolderIdentity, StringComparison.Ordinal)
+            ? spot with { Id = at[FolderIdentity.Length..] }
+            : spot;
+    }
+
+    /// <summary>Where the next sync puts them; null: not known before it.</summary>
+    private SyncSpot? NextSpot(ISyncProvider place)
+    {
+        if (place.Spot(Library) is not { } spot || spot.Id is not null || !place.Check(_vault.RootPath).Available)
+        {
+            return place.Spot(Library);
+        }
+
+        var at = place.CreateRemote(_vault.RootPath, Library).Identity;
+        return at.StartsWith(FolderIdentity, StringComparison.Ordinal) ? spot with { Id = at[FolderIdentity.Length..] } : spot;
+    }
+
+    /// <summary>Places that moved while in use (an older gist, another account's cloud drive): what's at the old spot waits to be taken out.</summary>
+    private void TakeLeftBehind()
+    {
+        lock (_settingsLock)
+        {
+            foreach (var place in Providers)
+            {
+                if (place.LeftBehind(Library) is { Count: > 0 } left)
+                {
+                    SaveSetting("retiring", Write([.. Pending(), .. left.Select(s => Leaving(place, s))]));
+                    place.ForgetLeftBehind(Library, left);
+                }
+            }
+
+            foreach (var (place, _) in Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write) && u.Provider.Check(_vault.RootPath).Available))
+            {
+                if (LastSpot(place) is { Id: { } was } last && NextSpot(place) is { Id: { } next } && was != next)
+                {
+                    SaveSetting("retiring", Write([.. Pending(), Leaving(place, last)]));
+                }
+            }
+        }
     }
 
     private static string Write(IEnumerable<Retiring> pending) => JsonSerializer.Serialize(pending.Distinct());
@@ -291,8 +346,10 @@ public sealed class SyncService : IDisposable
     /// Takes this computer's snapshot out of the spots waiting for it (tried again at every sync until it went); says
     /// what couldn't be (null: all done).
     /// </summary>
-    private async Task<string?> RetirePendingAsync(CancellationToken cancellationToken)
+    /// <param name="changed">The person just changed how it syncs: also say what a cloud drive that isn't here any more keeps (not at every sync, for as long as it's gone).</param>
+    private async Task<string?> RetirePendingAsync(bool changed, CancellationToken cancellationToken)
     {
+        TakeLeftBehind();
         var problems = new List<string>();
         if (Setting("retire") is { Length: > 0 } older)
         {
@@ -327,7 +384,7 @@ public sealed class SyncService : IDisposable
             if (mode.HasFlag(SyncMode.Write))
             {
                 // Names that differ only in case are the same gist (and, on many disks, the same folder).
-                var now = provider.Spot(Library);
+                var now = NextSpot(provider);
                 var sameLibrary = string.Equals(Library, waiting.Spot.Library, StringComparison.OrdinalIgnoreCase);
                 if (now is null && sameLibrary)
                 {
@@ -382,6 +439,10 @@ public sealed class SyncService : IDisposable
                     Retired(current);
                 }
             }
+            catch (SyncPlaceGoneException) when (!changed)
+            {
+                // Keeps waiting, in case the drive comes back.
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or HttpRequestException or TaskCanceledException or ArgumentException or JsonException)
             {
                 problems.Add($"Couldn't take this computer's tasks out of {provider.Name} yet ({ex.Message}); it's tried again at the next sync.");
@@ -426,7 +487,10 @@ public sealed class SyncService : IDisposable
         }
 
         // Worked out before the name changes: the spot goes with the old one.
-        Save(name == Library ? new() { ["library"] = name } : new() { ["library"] = name, ["retiring"] = Retire() });
+        lock (_settingsLock)
+        {
+            Save(name == Library ? new() { ["library"] = name } : new() { ["library"] = name, ["retiring"] = Retire() });
+        }
     }
 
     /// <summary>Asks the background loop to sync soon.</summary>
@@ -451,7 +515,7 @@ public sealed class SyncService : IDisposable
     public async Task<SyncView> SyncNowAsync(CancellationToken cancellationToken = default)
     {
         // A place this computer stopped writing to, where its snapshot couldn't be taken out yet (even with sync off).
-        var retired = await RetirePendingAsync(cancellationToken).ConfigureAwait(false);
+        var retired = await RetirePendingAsync(false, cancellationToken).ConfigureAwait(false);
         SetProblem(retired);
         List<(ISyncProvider Provider, SyncMode Mode, SyncEngine Engine)> engines;
         try

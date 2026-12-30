@@ -321,6 +321,31 @@ public sealed class GistRetirementTests : IDisposable
     }
 
     [Fact]
+    public async Task Moving_to_an_older_gist_of_the_same_name_takes_the_tasks_out_of_the_first()
+    {
+        await SyncedThroughA(otherIsOlder: true);
+        var sync = await Start();
+        Assert.Null((await sync.SyncNowAsync(Now)).Problem);
+        await sync.ChooseAsync("off", Now);
+        Assert.Null(sync.View.Problem);
+        Assert.Empty(Devices("g1"));
+        Assert.Empty(Devices("g2"));
+    }
+
+    [Fact]
+    public async Task A_gist_an_older_version_remembered_and_the_person_deleted_doesnt_wait_forever()
+    {
+        await SyncedThroughA();
+        var remembered = Assert.Single(Directory.GetFiles(Path.Combine(_root, "data", "sync", "gists")));
+        await File.WriteAllTextAsync(remembered, """{"id":"g1"}""", Now);
+        _github.Remove("g1");
+        var sync = await Start();
+        await sync.ChooseAsync("off", Now);
+        Assert.Null(sync.View.Problem);
+        AssertBUntouched();
+    }
+
+    [Fact]
     public async Task A_gist_that_was_never_asked_for_leaves_nothing_to_say()
     {
         var sync = await Start();
