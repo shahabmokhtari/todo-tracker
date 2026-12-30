@@ -656,6 +656,7 @@ class VaultStore(
     }
 
     private fun writeTaskFile(rel: String, text: String, undo: ArrayDeque<() -> Unit>) {
+        ensureNotInUnfinishedCopy(rel)
         val file = full(rel)
         val previous = if (file.exists()) file.readBytes() else null
         VaultFiles.writeAtomic(file, text, replace = previous != null)
@@ -1140,7 +1141,7 @@ class VaultStore(
         val pending = ArrayDeque((root.listFiles() ?: emptyArray()).filter { it.isDirectory && plain(it) && !Files.isSymbolicLink(it.toPath()) }.sortedBy { it.name })
         while (pending.isNotEmpty()) {
             val dir = pending.removeLast()
-            if (File(dir, VaultFiles.UNFINISHED_COPY_MARK).exists()) continue
+            if (isUnfinishedCopy(dir)) continue
             val children = (dir.listFiles() ?: emptyArray()).sortedBy { it.name }
             for (f in children) if ((f.isFile || Files.isSymbolicLink(f.toPath())) && plain(f)) relative(f).takeIf(VaultFiles::isSyncablePath)?.let(result::add)
             for (d in children) if (d.isDirectory && plain(d) && !Files.isSymbolicLink(d.toPath())) pending.addLast(d)
@@ -1225,6 +1226,7 @@ class VaultStore(
 
     /** Writing through a link (a symlink) could reach outside the vault: refused. */
     private fun ensureInsideVault(rel: String) {
+        ensureNotInUnfinishedCopy(rel)
         val rootPath = root.absoluteFile.toPath().normalize()
         var dir: java.nio.file.Path? = full(rel).absoluteFile.toPath().normalize().parent
         while (dir != null && dir.startsWith(rootPath) && dir != rootPath) {
@@ -1301,7 +1303,20 @@ class VaultStore(
 
     private fun isGroupFolder(name: String) = name.isNotEmpty() && name[0] != '.' && name[0] != '_'
 
-    private fun topFolders(): List<String> = (root.listFiles() ?: emptyArray()).filter { it.isDirectory && isGroupFolder(it.name) }.map { it.name }.sorted()
+    private fun isUnfinishedCopy(dir: File) = File(dir, VaultFiles.UNFINISHED_COPY_MARK).exists()
+
+    /** What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted). */
+    private fun ensureNotInUnfinishedCopy(rel: String) {
+        var folder = rel.substringBeforeLast('/', "")
+        while (folder.isNotEmpty()) {
+            if (isUnfinishedCopy(full(folder))) {
+                throw IOException("\"$folder\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
+            }
+            folder = folder.substringBeforeLast('/', "")
+        }
+    }
+
+    private fun topFolders(): List<String> = (root.listFiles() ?: emptyArray()).filter { it.isDirectory && isGroupFolder(it.name) && !isUnfinishedCopy(it) }.map { it.name }.sorted()
 
     private fun enumerateTaskFiles(unreadable: MutableList<File>? = null): List<File> = topFolders().flatMap { enumerateTaskFiles(File(root, it), unreadable) }
 
@@ -1313,6 +1328,7 @@ class VaultStore(
             unreadable?.add(folder)
             return emptyList()
         }
+        if (listed.any { it.name == VaultFiles.UNFINISHED_COPY_MARK }) return emptyList()
         val children = listed.sortedBy { it.name }
         return children.filter { it.isFile && Net.endsWithCi(it.name, ".md") && !it.name.startsWith('.') } +
             children.filter { it.isDirectory && isGroupFolder(it.name) }.flatMap { enumerateTaskFiles(it, unreadable) }

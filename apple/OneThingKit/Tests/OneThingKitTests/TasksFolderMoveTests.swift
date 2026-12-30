@@ -161,6 +161,39 @@ final class TasksFolderMoveTests: XCTestCase {
         XCTAssertFalse(try synced().contains { $0.hasPrefix("_Notes/old/") })
     }
 
+    /// Dragged among the tasks, where folders are read: its tasks and their rich text still aren't ours to show, sync or change.
+    func testWhatWasSetAsideIsLeftAloneAmongTheTasks() throws {
+        let fm = FileManager.default
+        for moved in ["Work/Recovered", "Recovered"] {
+            let root = current.deletingLastPathComponent().appendingPathComponent("among-\(UUID().uuidString)")
+            func open() throws -> VaultStore { try VaultStore(root: root, timeZone: TimeZone(identifier: "UTC")!, clock: { Date() }) }
+            _ = try open()
+            func write(_ path: String, _ text: String) throws {
+                let url = root.appendingPathComponent(path)
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: url)
+            }
+            try write("Work/Plan.md", "# Plan\n")
+            try write("Work/Plan.html", "<p>rich</p>")
+            try write("\(moved)/Work/Only here.md", "# Only here\n")
+            try write("\(moved)/Work/Only here.html", "<p>private</p>")
+            try write("\(moved)/\(VaultFiles.unfinishedCopyMark)", "")
+            try write("Work/Recovered 2/Mine.md", "# Mine\n")
+
+            let store = try open()
+            XCTAssertEqual(try store.read { $0.items.map(\.title).sorted() }, ["Mine", "Plan"])
+            XCTAssertFalse(try store.read { $0.groups.contains { $0.name == "Recovered" } })
+            let paths = try store.readSync().entries.values.map(\.path)
+            XCTAssertFalse(paths.contains { $0.hasPrefix(moved + "/") })
+            XCTAssertTrue(Set(paths).isSuperset(of: ["Work/Plan.md", "Work/Plan.html", "Work/Recovered 2/Mine.md"]))
+            XCTAssertThrowsError(try store.applySync([SyncOp(.write, "\(moved)/New.md", nil, content: Data("# New\n".utf8))])) {
+                XCTAssertTrue($0.localizedDescription.contains("copy that didn't finish"), $0.localizedDescription)
+            }
+            XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("\(moved)/New.md").path))
+            XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("\(moved)/Work/Only here.md").path))
+        }
+    }
+
     func testUndoingNeverLosesWhatAnAppWritesLaterThroughAFileItHasOpen() throws {
         var open: FileHandle?
         try failAfterTheFirstFolder { open = try FileHandle(forWritingTo: $0.appendingPathComponent("Task.md")) }

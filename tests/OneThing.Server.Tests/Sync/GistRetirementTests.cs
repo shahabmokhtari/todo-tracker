@@ -303,9 +303,69 @@ public sealed class GistRetirementTests : IDisposable
         _github.LoseCreated = true;
         Assert.NotNull((await sync.SyncNowAsync(Now)).Problem);
         await sync.ChooseAsync("off", Now);
-        Assert.Contains("or whether there is one", sync.View.Problem, StringComparison.Ordinal);
+        Assert.Contains("never said whether it made the gist", sync.View.Problem, StringComparison.Ordinal);
         Assert.Single(Devices("g1"));
         Assert.Empty(_github.Asked);
+
+        // Not forgotten, also after a restart, until it's found the way it says.
+        sync = await Start();
+        Assert.Contains("never said whether it made the gist", (await sync.SyncNowAsync(Now)).Problem, StringComparison.Ordinal);
+        Assert.Single(Devices("g1"));
+        await sync.ChooseAsync("gist", Now);
+        Assert.Null((await sync.SyncNowAsync(Now)).Problem);
+        await sync.ChooseAsync("off", Now);
+        Assert.Null(sync.View.Problem);
+        Assert.Empty(Devices("g1"));
+        Assert.Equal(["g1"], _github.Ids);
+        Assert.Null((await sync.SyncNowAsync(Now)).Problem);
+    }
+
+    [Fact]
+    public async Task A_gist_that_was_never_asked_for_leaves_nothing_to_say()
+    {
+        var sync = await Start();
+        _github.Offline = true;
+        await sync.ChooseAsync("gist", Now);
+        Assert.NotNull((await sync.SyncNowAsync(Now)).Problem);
+        await sync.ChooseAsync("off", Now);
+        Assert.Null(sync.View.Problem);
+    }
+
+    private string IdentityFile => Assert.Single(Directory.GetFiles(Path.Combine(_root, "data", "sync"), "device.json", SearchOption.AllDirectories));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("damaged")]
+    public async Task With_its_identity_unreadable_nothing_is_said_to_be_taken_out(string text)
+    {
+        await SyncedThroughA();
+        var good = await File.ReadAllTextAsync(IdentityFile, Now);
+        await File.WriteAllTextAsync(IdentityFile, text, Now);
+        var sync = await Start();
+        await sync.ChooseAsync("off", Now);
+        Assert.Contains("sync identity", sync.View.Problem, StringComparison.Ordinal);
+        Assert.Single(Devices("g1"));
+
+        await File.WriteAllTextAsync(IdentityFile, good, Now);
+        sync = await Start();
+        Assert.Null((await sync.SyncNowAsync(Now)).Problem);
+        Assert.Empty(Devices("g1"));
+        AssertBUntouched();
+    }
+
+    [Fact]
+    public async Task A_new_identity_still_takes_out_what_the_old_one_put_there()
+    {
+        var sync = await SyncedThroughA();
+        _github.Offline = true;
+        await sync.ChooseAsync("off", Now);
+        _github.Offline = false;
+        File.Delete(IdentityFile);
+
+        sync = await Start();
+        Assert.Null((await sync.SyncNowAsync(Now)).Problem);
+        Assert.Empty(Devices("g1"));
+        AssertBUntouched();
     }
 
     [Fact]

@@ -699,6 +699,7 @@ public final class VaultStore {
     }
 
     private func writeTaskFile(_ rel: String, _ text: String, _ undo: inout [() throws -> Void]) throws {
+        try ensureNotInUnfinishedCopy(rel)
         let path = full(rel)
         let previous = try readData(path)
         try VaultFiles.writeAtomic(path, text, exclusive: previous == nil)
@@ -1205,7 +1206,7 @@ public final class VaultStore {
         var result: [String] = []
         var pending: [String] = plainEntries("").filter { isPlainDirectory($0) }
         while let dir = pending.popLast() {
-            if fm.fileExists(atPath: full(dir + "/" + VaultFiles.unfinishedCopyMark)) { continue }
+            if isUnfinishedCopy(dir) { continue }
             for name in plainEntries(dir) {
                 if isPlainDirectory(name) {
                     pending.append(name)
@@ -1340,6 +1341,7 @@ public final class VaultStore {
 
     /// Writing through a link could reach outside the vault: refused.
     private func ensureInsideVault(_ rel: String) throws {
+        try ensureNotInUnfinishedCopy(rel)
         var parts = rel.oSplit("/")
         while !parts.isEmpty {
             let path = full(parts.joined(separator: "/"))
@@ -1380,8 +1382,22 @@ public final class VaultStore {
 
     private static func isGroupFolder(_ name: String) -> Bool { !name.isEmpty && !name.oStarts(".") && !name.oStarts("_") }
 
+    private func isUnfinishedCopy(_ folder: String) -> Bool { fm.fileExists(atPath: full(folder + "/" + VaultFiles.unfinishedCopyMark)) }
+
+    /// What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted).
+    private func ensureNotInUnfinishedCopy(_ rel: String) throws {
+        var parts = rel.oSplit("/").dropLast()
+        while !parts.isEmpty {
+            let folder = parts.joined(separator: "/")
+            if isUnfinishedCopy(folder) {
+                throw SyncDataError("\"\(folder)\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
+            }
+            parts = parts.dropLast()
+        }
+    }
+
     private func topFolders() -> [String] {
-        ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter { Self.isGroupFolder($0) && dirExists(full($0)) }
+        ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter { Self.isGroupFolder($0) && dirExists(full($0)) && !isUnfinishedCopy($0) }
     }
 
     private func enumerateTaskFiles() -> [String] { topFolders().flatMap { enumerateTaskFiles(in: $0) } }
@@ -1400,6 +1416,7 @@ public final class VaultStore {
             if dirExists(full(folder)) { unreadable.append(folder) }
             return []
         }
+        if names.contains(VaultFiles.unfinishedCopyMark) { return [] }
         var files: [String] = []
         var dirs: [String] = []
         for name in names {

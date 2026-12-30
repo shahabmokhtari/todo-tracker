@@ -18,6 +18,32 @@ public sealed class FolderRemoteTests : IDisposable
     private string BlobPath() => Path.Combine(_root, "blobs", SyncHash.Of(Content)[..2], SyncHash.Of(Content));
 
     [Fact]
+    public async Task Taking_a_device_out_of_a_folder_that_isnt_there_is_done_but_not_one_that_cant_be_seen()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await new FolderRemote(Path.Combine(_root, "never", "made")).ForgetAsync("abc123", ct);
+
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // Out of reach (no permission): it looks the same as gone, but the snapshot may still be in there.
+        var closed = Path.Combine(_root, "closed");
+        Directory.CreateDirectory(Path.Combine(closed, "library", "devices"));
+        File.SetUnixFileMode(closed, UnixFileMode.None);
+        try
+        {
+            var error = await Record.ExceptionAsync(() => new FolderRemote(Path.Combine(closed, "library")).ForgetAsync("abc123", ct));
+            Assert.True(error is IOException or UnauthorizedAccessException, $"{error}");
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public async Task A_stored_file_that_looks_the_same_as_last_time_is_not_read_again()
     {
         // Reading every stored file on each publish downloads all of them from OneDrive's Files On-Demand.

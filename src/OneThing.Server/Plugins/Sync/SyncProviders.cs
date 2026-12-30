@@ -44,6 +44,9 @@ public interface ISyncProvider
     /// <summary>Where this computer's tasks are now for a library; null: nowhere this knows of.</summary>
     SyncSpot? Spot(string library) => new(library);
 
+    /// <summary>This computer's tasks may be at a spot it doesn't know: it was being made, and the answer never came.</summary>
+    bool MayBeAtUnknownSpot(string library) => false;
+
     /// <summary>That spot, and no other that looks like it.</summary>
     ISyncRemote RemoteAt(string vaultRoot, SyncSpot spot)
     {

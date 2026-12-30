@@ -101,9 +101,10 @@ public sealed class SyncEngine : IDisposable
     /// This device stops writing to the place: its snapshot there goes (between syncs, so a sync already running can't
     /// put it back), and from now on the place is used as <paramref name="mode"/>. <paramref name="from"/>: where the snapshot
     /// is, when that isn't where the place is now; asked once no sync is running (one may just have made the place), and null
-    /// when there is nothing to take out.
+    /// when there is nothing to take out. <paramref name="device"/>: who this device was when it wrote there, when that's known
+    /// (its identity file may have been replaced since).
     /// </summary>
-    public async Task RetireAsync(SyncMode mode, Func<ISyncRemote?>? from = null, CancellationToken cancellationToken = default)
+    public async Task RetireAsync(SyncMode mode, Func<ISyncRemote?>? from = null, string? device = null, CancellationToken cancellationToken = default)
     {
         Mode = mode;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -116,7 +117,14 @@ public sealed class SyncEngine : IDisposable
                 return;
             }
 
-            await remote.ForgetAsync(_state.DeviceId, cancellationToken).ConfigureAwait(false);
+            var self = device ?? _state.DeviceId;
+            if (self.Length == 0)
+            {
+                // Which snapshot is this device's can't be told: saying it went would be wrong.
+                throw new InvalidOperationException(_state.Problem ?? "this computer's sync identity can't be read");
+            }
+
+            await remote.ForgetAsync(self, cancellationToken).ConfigureAwait(false);
             _state.Published = null;
             _state.SeenVersion = null;
         }

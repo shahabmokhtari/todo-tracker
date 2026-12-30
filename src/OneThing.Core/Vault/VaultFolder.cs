@@ -27,7 +27,7 @@ public static class VaultFolder
             foreach (var dir in Directory.EnumerateDirectories(root))
             {
                 var name = Path.GetFileName(dir);
-                if (name.StartsWith('.') || name.StartsWith('_'))
+                if (name.StartsWith('.') || name.StartsWith('_') || File.Exists(Path.Combine(dir, VaultFiles.UnfinishedCopyMark)))
                 {
                     continue;
                 }

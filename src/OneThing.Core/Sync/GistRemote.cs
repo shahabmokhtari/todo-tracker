@@ -32,6 +32,7 @@ public sealed class GistRemote : ISyncRemote
     private readonly string _description;
     private readonly Dictionary<string, Dictionary<string, string>> _contents = [];
     private readonly Action<string>? _saveAccount;
+    private readonly Action<bool>? _making;
     private bool _looked;
 
     /// <summary>Set by <see cref="At"/>: this gist and no other, in this account.</summary>
@@ -46,7 +47,8 @@ public sealed class GistRemote : ISyncRemote
     /// <param name="saveId">Remembers the gist.</param>
     /// <param name="library">Which set of tasks (one gist each, so separate tasks folders never mix).</param>
     /// <param name="saveAccount">Remembers whose gist it is (GitHub's number for the account), after <paramref name="saveId"/>.</param>
-    public GistRemote(HttpClient http, Func<CancellationToken, Task<string>> token, Func<string?> loadId, Action<string> saveId, string library = "OneThing", Action<string>? saveAccount = null)
+    /// <param name="making">True right before GitHub is asked to make the gist, false when it said no (when it did, <paramref name="saveId"/> says so).</param>
+    public GistRemote(HttpClient http, Func<CancellationToken, Task<string>> token, Func<string?> loadId, Action<string> saveId, string library = "OneThing", Action<string>? saveAccount = null, Action<bool>? making = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _token = token ?? throw new ArgumentNullException(nameof(token));
@@ -54,6 +56,7 @@ public sealed class GistRemote : ISyncRemote
         _saveId = saveId ?? throw new ArgumentNullException(nameof(saveId));
         _description = DescriptionPrefix + library;
         _saveAccount = saveAccount;
+        _making = making;
     }
 
     /// <summary>
@@ -67,7 +70,12 @@ public sealed class GistRemote : ISyncRemote
 
     public async Task ForgetAsync(string device, CancellationToken cancellationToken)
     {
-        if (await GistIdAsync(cancellationToken).ConfigureAwait(false) is not { } id || device is not { Length: > 1 and <= 64 } || !device.All(char.IsAsciiLetterOrDigit))
+        if (device is not { Length: > 1 and <= 64 } || !device.All(char.IsAsciiLetterOrDigit))
+        {
+            throw new ArgumentException("Not a device id.", nameof(device));
+        }
+
+        if (await GistIdAsync(cancellationToken).ConfigureAwait(false) is not { } id)
         {
             return;
         }
@@ -189,7 +197,18 @@ public sealed class GistRemote : ISyncRemote
 
         var body = id is null ? new JsonObject { ["description"] = _description, ["public"] = false, ["files"] = files } : new JsonObject { ["files"] = files };
         {
+            if (id is null)
+            {
+                // Written down first: when the answer never arrives, there may be a gist whose id isn't known.
+                _making?.Invoke(true);
+            }
+
             using var response = await SendAsync(id is null ? HttpMethod.Post : HttpMethod.Patch, id is null ? "/gists" : $"/gists/{id}", body, cancellationToken).ConfigureAwait(false);
+            if (id is null && (int)response.StatusCode is >= 400 and < 500)
+            {
+                _making?.Invoke(false);
+            }
+
             await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
             var gist = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))!;
             if (id is null && gist["id"]?.GetValue<string>() is { } created)

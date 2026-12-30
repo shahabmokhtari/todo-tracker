@@ -45,13 +45,34 @@ public sealed class FolderRemote(string root) : ISyncRemote, ISyncPeek, ISyncVer
             throw new ArgumentException("Not a device id.", nameof(device));
         }
 
-        // Nothing was ever put there: nothing to take out.
         if (Directory.Exists(Devices))
         {
             File.Delete(Path.Combine(Devices, device + ".json"));
         }
+        else
+        {
+            // Never put there, or deleted since: nothing to take out. But only when that can be seen.
+            RequireGone(Devices);
+        }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>Throws when a folder that doesn't seem to be there may only be out of reach (no permission, say).</summary>
+    private static void RequireGone(string folder)
+    {
+        var missing = Path.GetFullPath(folder);
+        var parent = Path.GetDirectoryName(missing);
+        while (parent is not null && !Directory.Exists(parent))
+        {
+            (missing, parent) = (parent, Path.GetDirectoryName(parent));
+        }
+
+        // Listing it throws when it can't be read.
+        if (parent is null || Directory.EnumerateFileSystemEntries(parent).Any(e => string.Equals(Path.GetFileName(e), Path.GetFileName(missing), StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new IOException($"{missing} can't be opened right now");
+        }
     }
 
     public Task<IReadOnlyList<SyncDevice>> PeekAsync(string self, CancellationToken cancellationToken)

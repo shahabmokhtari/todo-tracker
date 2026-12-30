@@ -24,6 +24,8 @@ OneThing/                           ← the vault (default: Documents/OneThing)
 ```
 
 * Folders starting with `_` or `.` are not groups. Files directly in the vault root are not tasks.
+* A folder with a file named `.onething-unfinished-copy` in it is what the Mac App Store app put aside when a copy of your tasks
+  didn't finish. The apps don't read, sync or write anything in it, whatever it's called and wherever you move it.
 * A task's identity is the `id` in its frontmatter, not its file name. Files are never renamed when a title changes,
   so links to them keep working. Moving a task to another group moves its file and keeps its name and subfolder.
 * Renaming a group folder in Obsidian keeps the group (recognized by the tasks inside it).

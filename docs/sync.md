@@ -37,7 +37,8 @@ turn sync off.
   reached then (no connection, signed out, signed in to another account, or it's public now), the
   Sync panel says so and One Thing tries that same gist again at every sync, also after a restart. Deleted on GitHub: nothing is
   left to do, but "not found" only counts as deleted in the account whose gist it was. When One Thing doesn't know which gist it was
-  (GitHub's answer to making it was lost, or an older version left that out), it doesn't guess: it says once what to look for.
+  it doesn't guess. If GitHub's answer to making it was lost, the Sync panel keeps saying so until you turn the sync on, sync once and
+  turn it off again (that finds the gist); if an older version left it out, it says once what to look for.
 * **A gist is secret, not locked:** it isn't listed, but anyone with its link can open it, and GitHub keeps its earlier versions
   until you delete it. One Thing asks GitHub right before each write whether it's still private and looks again in the answer.
   GitHub can't be told to write *only if* it's private, so a gist made public in that moment can still get one write; sync then pauses and says so.

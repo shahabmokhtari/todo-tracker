@@ -314,7 +314,8 @@ history, hooks that run programs, Ask AI with an app on your Mac, and sync throu
 
 If your tasks can't all be copied to the folder you picked, One Thing keeps using the one it had, and puts what it had copied
 in **_One Thing unfinished copy** in the picked folder. It never deletes those copies, because another app may have written to
-them: look, then delete the folder yourself. It isn't shown as tasks (while it's in a tasks folder that syncs, it syncs along as files).
+them: look, then delete the folder yourself. One Thing doesn't read,
+sync or change what's in it, wherever you move it. To use something from it, move that file out of it, into a tab's folder.
 
 ## Teams reminders
 

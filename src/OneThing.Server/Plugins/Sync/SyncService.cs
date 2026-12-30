@@ -245,7 +245,7 @@ public sealed class SyncService : IDisposable
         {
             var spot = place.Spot(library);
             var state = StateFor(place);
-            return spot?.Id is not null || state.Published is not null || (spot is null && state.RemoteIdentity is not null);
+            return spot?.Id is not null || state.Published is not null || (spot is null && place.MayBeAtUnknownSpot(library));
         }
 
         var written = Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write)).Select(u => u.Provider).Where(p => Here(p) || Left(p)).ToList();
@@ -263,13 +263,14 @@ public sealed class SyncService : IDisposable
     /// is kept, across restarts, until that worked: by then the place may have been left, or be used somewhere else. A gist
     /// that a running sync is only just making has no id yet: that's filled in once the sync is over.
     /// </summary>
-    private sealed record Retiring(string Provider, SyncSpot Spot);
+    /// <param name="Device">Who this computer was then (its identity file may be replaced before it worked).</param>
+    private sealed record Retiring(string Provider, SyncSpot Spot, string? Device = null);
 
     /// <summary>What is written now, added to what waits: saved together with the change that may end it.</summary>
     private string Retire()
     {
         var library = Library;
-        return Write([.. Pending(), .. Written().Select(p => new Retiring(p.Id, p.Spot(library) ?? new SyncSpot(library)))]);
+        return Write([.. Pending(), .. Written().Select(p => new Retiring(p.Id, p.Spot(library) ?? new SyncSpot(library), StateFor(p).DeviceId is { Length: > 0 } self ? self : null))]);
     }
 
     private static string Write(IEnumerable<Retiring> pending) => JsonSerializer.Serialize(pending.Distinct());
@@ -334,7 +335,7 @@ public sealed class SyncService : IDisposable
                     continue;
                 }
 
-                if (sameLibrary && (waiting.Spot.Id is null || now!.Id == waiting.Spot.Id))
+                if (sameLibrary && (waiting.Spot.Id is null || now!.Id == waiting.Spot.Id) && (waiting.Device is null || waiting.Device == StateFor(provider).DeviceId))
                 {
                     // Written again since: nothing to take out.
                     Retired(waiting);
@@ -350,8 +351,8 @@ public sealed class SyncService : IDisposable
                 {
                     if (provider.Spot(current.Spot.Library) is not { } known)
                     {
-                        // Never made, unless a first sync started and its answer was lost.
-                        unknown = StateFor(provider, current.Spot.Library).RemoteIdentity is not null;
+                        // Never made, unless GitHub was asked to and its answer was lost.
+                        unknown = provider.MayBeAtUnknownSpot(current.Spot.Library);
                         return null;
                     }
 
@@ -370,11 +371,15 @@ public sealed class SyncService : IDisposable
             try
             {
                 // Through its engine, so a sync running through it right now can't put the snapshot back.
-                await EngineFor(provider, mode).RetireAsync(mode, From, cancellationToken).ConfigureAwait(false);
-                Retired(current);
+                await EngineFor(provider, mode).RetireAsync(mode, From, current.Device, cancellationToken).ConfigureAwait(false);
                 if (unknown)
                 {
-                    problems.Add(UnknownSpot(provider, current.Spot.Library));
+                    // Keeps waiting: turned on again, the sync finds it, and turned off after that it's taken out.
+                    problems.Add(MaybeMade(provider, current.Spot.Library));
+                }
+                else
+                {
+                    Retired(current);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or HttpRequestException or TaskCanceledException or ArgumentException or JsonException)
@@ -385,6 +390,9 @@ public sealed class SyncService : IDisposable
 
         return problems.Count == 0 ? null : string.Join(' ', problems);
     }
+
+    private static string MaybeMade(ISyncProvider provider, string library) =>
+        $"This computer's tasks may still be in {provider.Name}: GitHub never said whether it made the gist One Thing asked for, or whether there is one. To find it (\"{GistRemote.DescriptionPrefix}{library}\") and take them out, turn this sync on, sync once and turn it off again.";
 
     private static string UnknownSpot(ISyncProvider provider, string library) =>
         $"Couldn't take this computer's tasks out of {provider.Name}: One Thing doesn't know which gist it was, or whether there is one. If you see one named \"{GistRemote.DescriptionPrefix}{library}\" that you don't use, delete it on GitHub.";

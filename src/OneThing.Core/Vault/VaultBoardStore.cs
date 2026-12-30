@@ -1287,6 +1287,7 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
     private void WriteTaskFile(string rel, string text, bool isNew, Stack<Action> undo)
     {
         _options.BeforeWrite?.Invoke(rel);
+        EnsureNotInUnfinishedCopy(rel);
         var full = VaultFiles.Full(_root, rel);
         var previous = !isNew && File.Exists(full) ? File.ReadAllText(full) : null;
         try
@@ -1758,8 +1759,22 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
 
     private List<string> TopFolders() =>
         Directory.Exists(_root)
-            ? Directory.EnumerateDirectories(_root).Select(Path.GetFileName).OfType<string>().Where(IsGroupFolder).ToList()
+            ? Directory.EnumerateDirectories(_root).Select(Path.GetFileName).OfType<string>().Where(IsGroupFolder).Where(f => !IsUnfinishedCopy(Path.Combine(_root, f))).ToList()
             : [];
+
+    private static bool IsUnfinishedCopy(string dir) => File.Exists(Path.Combine(dir, VaultFiles.UnfinishedCopyMark));
+
+    /// <summary>What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted).</summary>
+    private void EnsureNotInUnfinishedCopy(string rel)
+    {
+        for (var dir = Path.GetDirectoryName(rel); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+        {
+            if (IsUnfinishedCopy(VaultFiles.Full(_root, dir)))
+            {
+                throw new IOException($"\"{dir.Replace('\\', '/')}\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.");
+            }
+        }
+    }
 
     private static bool IsGroupFolder(string name) => name.Length > 0 && name[0] is not ('.' or '_');
 
@@ -1778,7 +1793,7 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
             string[] subs;
             try
             {
-                if (!Directory.Exists(dir))
+                if (!Directory.Exists(dir) || IsUnfinishedCopy(dir))
                 {
                     return;
                 }

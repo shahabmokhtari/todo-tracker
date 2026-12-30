@@ -67,7 +67,16 @@ public sealed class GistSyncProvider(OneThingServerOptions options) : ISyncProvi
             () => LoadId(library),
             id => SaveId(library, id),
             library,
-            account => SaveId(library, LoadId(library) ?? string.Empty, account));
+            account => SaveId(library, LoadId(library) ?? string.Empty, account),
+            making => SaveMaking(library, making));
+
+    public bool MayBeAtUnknownSpot(string library) => Load(library, "making") is not null;
+
+    private void SaveMaking(string library, bool making)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(IdPath(library))!);
+        File.WriteAllText(IdPath(library), (making ? new JsonObject { ["id"] = string.Empty, ["making"] = "yes" } : new JsonObject { ["id"] = string.Empty }).ToJsonString());
+    }
 
     public SyncSpot? Spot(string library) => LoadId(library) is { Length: > 0 } id ? new SyncSpot(library, id, Load(library, "account")) : null;
 

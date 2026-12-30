@@ -342,7 +342,7 @@ public sealed partial class VaultBoardStore
         while (pending.Count > 0)
         {
             var dir = pending.Pop();
-            if (File.Exists(Path.Combine(dir.FullName, VaultFiles.UnfinishedCopyMark)))
+            if (IsUnfinishedCopy(dir.FullName))
             {
                 continue;
             }
@@ -363,9 +363,10 @@ public sealed partial class VaultBoardStore
         }
     }
 
-    /// <summary>Writing through a link (junction, symlink) could reach outside the vault: refused.</summary>
+    /// <summary>Writing through a link (junction, symlink) could reach outside the vault: refused. So is an unfinished copy.</summary>
     private void EnsureInsideVault(string rel)
     {
+        EnsureNotInUnfinishedCopy(rel);
         var dir = new DirectoryInfo(Path.GetDirectoryName(VaultFiles.Full(_root, rel))!);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root));
         for (var d = dir; d is not null && d.FullName.Length > root.Length; d = d.Parent)
