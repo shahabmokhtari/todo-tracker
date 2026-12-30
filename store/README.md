@@ -27,7 +27,7 @@ gallery. For I6, start the app with `SIMCTL_CHILD_ONETHING_WIDGETS=1` as well, s
 
 ## Making them again
 
-* **The hour:** the demo greets you by the clock. When it isn't morning, pass a time zone where it is: `DEMO_TZ=Asia/Dubai` to
+* **The hour:** the demo greets you by the clock. When it isn't morning, pass a time zone where it is (best: where it's about 9:41, as the status bar says): `DEMO_TZ=Asia/Dubai` to
   `capture-mac.sh`, `SIMCTL_CHILD_TZ=Asia/Dubai` to a simulator. The iPad's status bar shows the date too: give
   `status_bar --time` a full date (`2026-12-30T17:41:00.000Z`) that matches the app's, in a call of its own after the rest
   (else the weekday is wrong).
@@ -44,7 +44,7 @@ gallery. For I6, start the app with `SIMCTL_CHILD_ONETHING_WIDGETS=1` as well, s
   1920 × 1080 or 3840 × 2160, without alpha.
 * **Android:** a debug build on a Pixel emulator, `adb shell am start -n dev.onething/.app.MainActivity --ez demo true`,
   then `adb exec-out screencap -p`. Its demo banner shows in the frame. **Android TV:** the same on an Android TV emulator, with
-  `dev.onething/.app.tv.TvActivity`.
+  `dev.onething/.app.tv.TvActivity` (no banner there); start the focus timer for V2 and switch tabs with the remote for the rest.
 * **The Play icon:** `python3 build/icons.py` writes it with every other icon (pip install cairosvg pillow).
 * **Framing and the graphic:** `/usr/bin/python3 store/frame.py` and `/usr/bin/python3 store/graphic.py` (Pillow, and
   the SF Pro font macOS ships; `/usr/bin/python3 -m pip install --user pillow` if it's missing).

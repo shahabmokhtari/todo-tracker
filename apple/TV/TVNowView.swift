@@ -21,7 +21,7 @@ struct TVNowView: View {
     var body: some View {
         let screen = TVScreen.build(model.board, now: model.now)
         ZStack {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 20) {
                 header(screen)
                 HStack(alignment: .center, spacing: 64) {
                     hero(screen)
@@ -81,7 +81,10 @@ struct TVNowView: View {
 
     @ViewBuilder private func hero(_ screen: TVScreen) -> some View {
         if let hero = screen.hero {
-            Button { confirming = hero } label: { TVHeroCard(hero: hero) }
+            Button {
+                // Another quick press while the last one is celebrated isn't about the next task.
+                if celebration == nil { confirming = hero }
+            } label: { TVHeroCard(hero: hero) }
                 .buttonStyle(.card)
                 .focused($heroFocused)
                 .accessibilityHint("Marks it done, after asking")
@@ -132,11 +135,11 @@ struct TVNowView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 40) {
                         ForEach(screen.upNext) { card in
-                            Button { open = TVOpenTask(id: card.id) } label: { TVCardView(card: card, height: 160) }
+                            Button { open = TVOpenTask(id: card.id) } label: { TVCardView(card: card, height: 200) }
                                 .buttonStyle(.card)
                         }
                     }
-                    .padding(.vertical, 20)
+                    .padding(.vertical, 12)
                     .padding(.horizontal, 8)
                 }
                 .scrollClipDisabled()

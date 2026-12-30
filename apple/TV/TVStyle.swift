@@ -101,14 +101,14 @@ extension TVWhen {
 struct TVCardView: View {
     let card: TVCard
     var width: CGFloat? = 400
-    /// Nil: as tall as its content (at least 160).
+    /// Nil: as tall as its content (at least 160). A two-line title with its due date needs 200.
     var height: CGFloat?
     var titleSize: CGFloat = 34
 
     var body: some View {
         HStack(spacing: 0) {
             Rectangle().fill(Color(tvHex: card.groupColor) ?? TVBrand.violet).frame(width: 10)
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 // The group, and for a step the task it belongs to.
                 let caption = [card.group?.uppercased(), card.parentTitle].compactMap { $0 }.joined(separator: "  ·  ")
                 if !caption.isEmpty {
@@ -134,7 +134,7 @@ struct TVCardView: View {
                 .lineLimit(1)
             }
             .padding(.horizontal, 28)
-            .padding(.vertical, 24)
+            .padding(.vertical, 18)
         }
         .frame(width: width, alignment: .leading)
         .frame(minHeight: height ?? 160, maxHeight: height, alignment: .topLeading)
