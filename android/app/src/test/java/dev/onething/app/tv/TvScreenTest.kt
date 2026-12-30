@@ -238,6 +238,23 @@ class TvScreenTest {
     }
 
     @Test
+    fun `Select does nothing to the next task while the celebration shows`() {
+        assertFalse(TvCelebration.takesSelect("4 done today. Keep it going!"))
+        assertFalse("without a cheer it's still a celebration", TvCelebration.takesSelect(""))
+        assertTrue(TvCelebration.takesSelect(null))
+    }
+
+    @Test
+    fun `a list scrolls until the focused item is clear of the edge the TV may cut off`() {
+        fun scroll(offset: Float, size: Float = 80f) = TvScroll.distance(offset, size, height = 400f, top = 8f, bottom = 35f)
+        assertEquals("in the clear already", 0f, scroll(100f))
+        assertEquals("whole, but in the overscan", 15f, scroll(300f))
+        assertEquals("below the screen", 135f, scroll(420f))
+        assertEquals("above it", -58f, scroll(-50f))
+        assertEquals("too tall to show whole: its top", 92f, scroll(100f, size = 500f))
+    }
+
+    @Test
     fun `the demo board fills the TV`() {
         val board = dev.onething.app.DemoBoard.board(now, utc)
         val screen = screen(board)

@@ -526,8 +526,9 @@ With the remote:
   whether to mark them done too); then a short celebration plays and the next thing comes up.
 * **Down** goes to the focus timer's button and to Up next; select a task there to read it, and mark it done from there.
   Tasks opened from the Board or Done are for reading.
-* **Play/Pause** starts a focus session on the task shown, pauses it, and carries on. Many Google TV remotes don't have
-  that button: the one on the screen, just above Up next, does the same.
+* **Play/Pause** on the **Now** tab starts a focus session on the task shown, pauses it, and carries on. With a task from
+  there open to read, it does the same for that task. Many Google TV remotes don't have that button: the one on the
+  screen, just above Up next, does the same.
 * **Up** goes to the tabs; moving along them shows each one.
 * **Back** closes a task's details, then takes you to the tabs, then out of the app.
 

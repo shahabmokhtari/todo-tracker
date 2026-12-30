@@ -87,13 +87,13 @@ fun TvSync(vm: BoardViewModel) {
 private fun SetUp(vm: BoardViewModel, first: FocusRequester) {
     // Not saveable: the token never goes into the saved screen state.
     var token by remember { mutableStateOf("") }
-    var library by rememberSaveable { mutableStateOf(vm.syncLibrary) }
+    var library by rememberSaveable(vm.syncLibrary) { mutableStateOf(vm.syncLibrary) }
     var problem by remember { mutableStateOf<String?>(null) }
     val note = if (vm.demo) "This is a made-up board for screenshots: nothing here is saved or synced." else (vm.syncMessage ?: vm.syncStatus.lastError?.takeIf { vm.syncOn })?.let(TvWords::of)
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         // Coming down from the tabs starts at the token.
-        Column(Modifier.weight(1f).focusProperties { enter = { first } }.focusGroup().verticalScroll(rememberScrollState()).padding(end = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).focusProperties { enter = { first } }.focusGroup().verticalScroll(rememberScrollState()).padding(end = 6.dp, bottom = TvBrand.listBottom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Sync with your other devices", color = Color.White, fontSize = 28.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
             Text(
                 "This TV shows the tasks your phones and computers sync through a private GitHub gist. What you mark done here is done there too.",
@@ -143,7 +143,7 @@ private fun SetUp(vm: BoardViewModel, first: FocusRequester) {
 private fun Status(vm: BoardViewModel, first: FocusRequester) {
     var turningOff by remember { mutableStateOf(false) }
     val status = vm.syncStatus
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+    Row(Modifier.fillMaxSize().padding(bottom = TvBrand.overscanY), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Text("Syncing", color = Color.White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
             Line("Through", vm.syncBackend?.name?.replaceFirstChar { it.uppercase() } ?: "A place this version doesn’t know")

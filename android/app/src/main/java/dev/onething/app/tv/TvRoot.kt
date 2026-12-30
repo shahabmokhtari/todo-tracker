@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.onething.app.BoardViewModel
 import kotlinx.coroutines.delay
+import java.util.UUID
 
 /** The tabs along the top. */
 enum class TvTab(val title: String) { NOW("Now"), BOARD("Board"), DONE("Done"), SYNC("Sync") }
@@ -85,15 +86,17 @@ fun TvRoot(vm: BoardViewModel, onMediaKeys: (((TvMediaKey) -> Unit)?) -> Unit) {
         vm.openTask(card.id)
     }
 
-    val press by rememberUpdatedState { key: TvMediaKey ->
-        when (val action = TvRemote.action(key, vm.focusTimer, screen.hero?.id)) {
-            // The timer shows up big: no need to say it started, too.
-            is TvRemoteAction.Start -> if (vm.startFocus(action.id)) vm.status = null
-            TvRemoteAction.Pause -> vm.pauseFocus()
-            TvRemoteAction.Resume -> vm.resumeFocus()
-            null -> Unit
+    // On the Now screen the timer shows up big: no need to say what it did, too. Over a task's [details] it is said.
+    fun run(key: TvMediaKey, task: UUID?, details: Boolean) {
+        val said = when (val action = TvRemote.action(key, vm.focusTimer, task)) {
+            is TvRemoteAction.Start -> "Focus started".takeIf { vm.startFocus(action.id) }
+            TvRemoteAction.Pause -> "Timer paused".takeIf { vm.pauseFocus() }
+            TvRemoteAction.Resume -> "The timer goes on".takeIf { vm.resumeFocus() }
+            null -> null
         }
+        if (said != null) vm.status = said.takeIf { details }
     }
+    val press by rememberUpdatedState { key: TvMediaKey -> run(key, screen.hero?.id, details = false) }
     DisposableEffect(tab) {
         onMediaKeys(if (tab == TvTab.NOW) ({ press(it) }) else null)
         onDispose { onMediaKeys(null) }
@@ -103,7 +106,8 @@ fun TvRoot(vm: BoardViewModel, onMediaKeys: (((TvMediaKey) -> Unit)?) -> Unit) {
 
     Box(Modifier.fillMaxSize().tvBackdrop().onFocusChanged { focusSomewhere = it.hasFocus }) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = TvBrand.overscanX, vertical = TvBrand.overscanY),
+            // Each screen keeps clear of the bottom by itself: the lists run on to the edge.
+            Modifier.fillMaxSize().padding(start = TvBrand.overscanX, end = TvBrand.overscanX, top = TvBrand.overscanY),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
@@ -139,9 +143,9 @@ fun TvRoot(vm: BoardViewModel, onMediaKeys: (((TvMediaKey) -> Unit)?) -> Unit) {
                     moving != null -> TvMessage("One moment", TvWords.of(moving))
                     !isLoaded -> TvMessage("One moment", "Your tasks are opening.")
                     problem != null -> TvMessage("Your tasks can’t be shown", TvWords.of(problem))
-                    tab == TvTab.NOW -> TvNow(vm, screen, first, onOpen = { open(it, onlyLook = false) }, onSync = { tab = TvTab.SYNC; tabs.getValue(TvTab.SYNC).tryFocus() }, onTimer = { press(TvMediaKey.PLAY_PAUSE) }, onCelebrate = { party = it })
-                    tab == TvTab.BOARD -> TvBoard(vm) { open(it, onlyLook = true) }
-                    tab == TvTab.DONE -> TvDone(vm, screen) { open(it, onlyLook = true) }
+                    tab == TvTab.NOW -> TvNow(vm, screen, first, onOpen = { open(it, onlyLook = false) }, onSync = { tab = TvTab.SYNC; tabs.getValue(TvTab.SYNC).tryFocus() }, onTimer = { press(TvMediaKey.PLAY_PAUSE) }, takesSelect = { TvCelebration.takesSelect(party) }, onCelebrate = { party = it })
+                    tab == TvTab.BOARD -> TvListScroll { TvBoard(vm) { open(it, onlyLook = true) } }
+                    tab == TvTab.DONE -> TvListScroll { TvDone(vm, screen) { open(it, onlyLook = true) } }
                     else -> TvSync(vm)
                 }
             }
@@ -171,7 +175,9 @@ fun TvRoot(vm: BoardViewModel, onMediaKeys: (((TvMediaKey) -> Unit)?) -> Unit) {
         }
     }
     vm.openTaskId?.takeIf { isLoaded }?.let { id ->
-        TvDetailsScreen(vm, id, canMarkDone = !lookOnly) {
+        // Play/Pause is for the task that's open here (a done one: the task to do now).
+        val timed = vm.itemOf(id)?.takeIf { !it.isDone }?.id ?: screen.hero?.id
+        TvDetailsScreen(vm, id, canMarkDone = !lookOnly, onMediaKey = { if (tab == TvTab.NOW) run(it, timed, details = true) }) {
             vm.openTaskId = null
             lookOnly = false
         }
@@ -181,7 +187,7 @@ fun TvRoot(vm: BoardViewModel, onMediaKeys: (((TvMediaKey) -> Unit)?) -> Unit) {
 /** A few words in the middle of an otherwise empty screen. */
 @Composable
 private fun TvMessage(title: String, text: String) {
-    Column(Modifier.widthIn(max = 640.dp).padding(top = 60.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.widthIn(max = 640.dp).padding(top = 60.dp, bottom = TvBrand.overscanY), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, color = Color.White, fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold)
         Text(text, color = quiet(), fontSize = 18.sp, lineHeight = 25.sp)
     }

@@ -262,4 +262,22 @@ data class TvDetails(val card: TvCard, val details: String?, val steps: List<Ste
 object TvCelebration {
     /** Only when the count went up while the screen was showing (not at launch, not when a task was reopened). */
     fun shouldCelebrate(previous: Int?, current: Int): Boolean = previous != null && current > previous
+
+    /** Not while the [cheer] covers the screen: a quick second press would act on the next task, which nobody has read yet. */
+    fun takesSelect(cheer: String?): Boolean = cheer == null
+}
+
+/** How a list follows the remote: what's in focus stays clear of the list's edges, which the TV may cut off. */
+object TvScroll {
+    /** How far to scroll (negative: back up) so that what's [size] tall at [offset] shows whole, [top] and [bottom] clear of the edges. */
+    fun distance(offset: Float, size: Float, height: Float, top: Float, bottom: Float): Float {
+        val above = offset - top
+        val below = offset + size - (height - bottom)
+        return when {
+            // Taller than the room there is: its top shows.
+            above < 0 || size > height - top - bottom -> above
+            below > 0 -> below
+            else -> 0f
+        }
+    }
 }

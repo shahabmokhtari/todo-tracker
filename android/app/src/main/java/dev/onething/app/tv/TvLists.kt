@@ -74,7 +74,7 @@ fun TvBoard(vm: BoardViewModel, onOpen: (TvCard) -> Unit) {
                     Text("${column.cards.size}", Modifier.alignByBaseline(), color = quiet(0.55f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
                 if (column.cards.isEmpty()) Text("Nothing here", Modifier.padding(start = 6.dp, top = 10.dp), color = quiet(0.5f), fontSize = 14.sp)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = TvBrand.listTop, bottom = TvBrand.listBottom)) {
                     items(column.cards, key = { it.id }) { card -> TvCardView(card, { onOpen(card) }, Modifier.fillMaxWidth(), titleSize = 15.sp) }
                 }
             }
@@ -99,7 +99,7 @@ fun TvDone(vm: BoardViewModel, screen: TvScreen, onOpen: (TvCard) -> Unit) {
                 color = quiet(0.85f), fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium,
             )
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = TvBrand.listTop, bottom = TvBrand.listBottom)) {
             if (screen.done.isNotEmpty()) {
                 item { TvHeading("Today") }
                 items(screen.done, key = { it.id }) { DoneRow(it) { onOpen(it) } }
@@ -132,11 +132,11 @@ private fun DoneRow(card: TvCard, onClick: () -> Unit) {
  * closes it. From Up next it can be marked done (after asking).
  */
 @Composable
-fun TvDetailsScreen(vm: BoardViewModel, id: UUID, canMarkDone: Boolean, onClose: () -> Unit) {
+fun TvDetailsScreen(vm: BoardViewModel, id: UUID, canMarkDone: Boolean, onMediaKey: (TvMediaKey) -> Unit, onClose: () -> Unit) {
     var confirming by remember(id) { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     val pane = remember { FocusRequester() }
-    TvDialog(onClose) {
+    TvDialog(onClose, onMediaKey) {
         // The version moves with every redraw of the board: the details follow it.
         val item = remember(vm.version, id) { vm.itemOf(id) }
         val details = remember(vm.version, id) { item?.let { TvDetails.of(it, vm.scope.board, vm.now) } }

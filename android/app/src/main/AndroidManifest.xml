@@ -46,6 +46,7 @@
         <activity
             android:name=".app.tv.TvActivity"
             android:banner="@drawable/tv_banner"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.OneThing.Tv">

@@ -13,9 +13,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.onething.app.BoardViewModel
 import dev.onething.app.DemoBoard
+import dev.onething.app.MainActivity
 import dev.onething.app.OneThingTheme
 import dev.onething.app.SyncHub
 import dev.onething.app.isFromHistory
+import dev.onething.app.isTv
 import kotlinx.coroutines.launch
 
 /**
@@ -30,6 +32,13 @@ class TvActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Started on a phone (a launcher that lists every screen): the phone has its own. It asks isTv as well, so
+        // the two never send you back and forth.
+        if (!isTv(this)) {
+            startActivity(handOver(this, MainActivity::class.java, intent))
+            finish()
+            return
+        }
         setContent {
             OneThingTheme("dark") { TvRoot(vm) { onMediaKey = it } }
         }
@@ -78,7 +87,9 @@ class TvActivity : ComponentActivity() {
 
     companion object {
         /** Opens the TV's screens with what the phone's [intent] asked for: a task's link, the demo board. */
-        fun from(context: Context, intent: Intent?): Intent = Intent(context, TvActivity::class.java).apply {
+        fun from(context: Context, intent: Intent?): Intent = handOver(context, TvActivity::class.java, intent)
+
+        private fun handOver(context: Context, to: Class<*>, intent: Intent?): Intent = Intent(context, to).apply {
             if (!intent.isFromHistory) data = intent?.dataString?.let(Uri::parse)
             if (intent?.hasExtra(DemoBoard.EXTRA) == true) putExtra(DemoBoard.EXTRA, intent.getBooleanExtra(DemoBoard.EXTRA, false))
         }

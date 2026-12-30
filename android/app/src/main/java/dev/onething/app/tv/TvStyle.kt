@@ -2,9 +2,12 @@ package dev.onething.app.tv
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,6 +56,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -77,6 +85,10 @@ object TvBrand {
     /** TVs may cut off the picture's edges: nothing to read or select goes nearer to them (5 %). */
     val overscanX = 48.dp
     val overscanY = 27.dp
+
+    /** Around a list that runs to the bottom of the screen (room for the focused item to grow, and the overscan). */
+    val listTop = 8.dp
+    val listBottom = overscanY + 8.dp
 }
 
 /** Quieter text on the dark background. */
@@ -181,10 +193,36 @@ fun TvCardView(card: TvCard, onClick: () -> Unit, modifier: Modifier = Modifier,
     }
 }
 
-/** A window over the whole screen: the remote stays in it, Back closes it, and the focus returns to where it was. */
+/**
+ * A window over the whole screen: the remote stays in it, Back closes it, and the focus returns to where it was.
+ * Play/Pause is [onMediaKey]'s, or does nothing: it never goes on to whatever last played music or a film.
+ */
 @Composable
-fun TvDialog(onClose: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { content() }
+fun TvDialog(onClose: () -> Unit, onMediaKey: (TvMediaKey) -> Unit = {}, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(
+            Modifier.onPreviewKeyEvent { event ->
+                val key = TvMediaKey.of(event.nativeKeyEvent.keyCode) ?: return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onMediaKey(key)
+                true
+            },
+        ) { content() }
+    }
+}
+
+/** A list that runs to the bottom of the screen, its focused item clear of the edge the TV may cut off. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TvListScroll(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val spec = remember(density) {
+        val top = with(density) { TvBrand.listTop.toPx() }
+        val bottom = with(density) { TvBrand.listBottom.toPx() }
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = TvScroll.distance(offset, size, containerSize, top, bottom)
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
 }
 
 /** Asks before something happens. The focus starts on [confirm], or on [cancel] when [careful]. Back is [cancel]. */

@@ -77,7 +77,7 @@ import kotlin.math.sin
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun TvNow(vm: BoardViewModel, screen: TvScreen, first: FocusRequester, onOpen: (TvCard) -> Unit, onSync: () -> Unit, onTimer: () -> Unit, onCelebrate: (String) -> Unit) {
+fun TvNow(vm: BoardViewModel, screen: TvScreen, first: FocusRequester, onOpen: (TvCard) -> Unit, onSync: () -> Unit, onTimer: () -> Unit, takesSelect: () -> Boolean, onCelebrate: (String) -> Unit) {
     val board = vm.scope.board
     val focus = remember(vm.now, vm.version) { TvFocusClock.of(board, vm.now) }
     val tracker = remember(vm.now, vm.version) { TvTracker.of(board, vm.now) }
@@ -96,7 +96,7 @@ fun TvNow(vm: BoardViewModel, screen: TvScreen, first: FocusRequester, onOpen: (
         if (celebrate) onCelebrate(screen.cheer.orEmpty())
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(bottom = TvBrand.overscanY), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(greetingAt(vm.now, ZoneId.systemDefault()), color = quiet(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             tracker?.let { TvChip("⏱ ${it.title} · ${it.elapsed}", Modifier.widthIn(max = 420.dp), tint = Brand.indigoOnDark) }
@@ -107,7 +107,7 @@ fun TvNow(vm: BoardViewModel, screen: TvScreen, first: FocusRequester, onOpen: (
             Box(Modifier.weight(1f)) {
                 when (val hero = screen.hero) {
                     null -> AllClear(screen, needsSetup, first, onSync)
-                    else -> HeroCard(hero, Modifier.focusRequester(first).focusProperties { down = timerButton }) { confirming = hero }
+                    else -> HeroCard(hero, Modifier.focusRequester(first).focusProperties { down = timerButton }) { if (takesSelect()) confirming = hero }
                 }
             }
             focus?.let { FocusDial(it) }
