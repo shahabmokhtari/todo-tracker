@@ -36,7 +36,8 @@ turn sync off.
   gist that was, and whose, also when it's turned off while signed out or while the gist is only just being made. If it can't be
   reached then (no connection, signed out, signed in to another account, or it's public now), the
   Sync panel says so and One Thing tries that same gist again at every sync, also after a restart. Deleted on GitHub: nothing is
-  left to do, but "not found" only counts as deleted in the account whose gist it was. When One Thing doesn't know which gist it was
+  left to do, but "not found" only counts as deleted in the account whose gist it was
+  (when an older version didn't write down whose it was, it counts as deleted: anyone with a secret gist's id can open it). When One Thing doesn't know which gist it was
   it doesn't guess. If GitHub's answer to making it was lost, the Sync panel keeps saying so until you turn the sync on, sync once and
   turn it off again (that finds the gist); if an older version left it out, it says once what to look for.
 * **Cloud drives** work the same way: the folder that was used is remembered, also when another account is added or the automatic

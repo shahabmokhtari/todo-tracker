@@ -333,6 +333,29 @@ public sealed class GistRetirementTests : IDisposable
     }
 
     [Fact]
+    public async Task Turned_off_while_a_sync_moves_to_an_older_gist_both_are_cleaned()
+    {
+        await SyncedThroughA(otherIsOlder: true);
+        var sync = await Start();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _github.BeforeList = () =>
+        {
+            asked.TrySetResult();
+            return go.Task;
+        };
+        var running = Task.Run(() => sync.SyncNowAsync(Now), Now);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30), Now);
+        var off = sync.ChooseAsync("off", Now);
+        go.SetResult();
+        await running;
+        await off;
+        Assert.Null(sync.View.Problem);
+        Assert.Empty(Devices("g1"));
+        Assert.Empty(Devices("g2"));
+    }
+
+    [Fact]
     public async Task A_gist_an_older_version_remembered_and_the_person_deleted_doesnt_wait_forever()
     {
         await SyncedThroughA();

@@ -154,7 +154,7 @@ public sealed class SyncService : IDisposable
             throw new ArgumentException($"There is no sync provider \"{choice}\".", nameof(choice));
         }
 
-        var usedBefore = Chosen().Select(u => u.Provider).ToList();
+        var usedBefore = Chosen().Select(u => (u.Provider, Spot: u.Provider.Spot(Library))).ToList();
         lock (_settingsLock)
         {
             Save(new() { ["modes"] = string.Empty, ["provider"] = choice, ["retiring"] = Retire() });
@@ -164,7 +164,7 @@ public sealed class SyncService : IDisposable
             SetProblem(problem);
         }
 
-        LeaveUnused(usedBefore);
+        await LeaveUnusedAsync(usedBefore, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -188,7 +188,7 @@ public sealed class SyncService : IDisposable
             }
         }
 
-        var usedBefore = Chosen().Select(u => u.Provider).ToList();
+        var usedBefore = Chosen().Select(u => (u.Provider, Spot: u.Provider.Spot(Library))).ToList();
         modes[provider] = parsed;
         lock (_settingsLock)
         {
@@ -205,12 +205,29 @@ public sealed class SyncService : IDisposable
             SetProblem(problem);
         }
 
-        LeaveUnused(usedBefore);
+        await LeaveUnusedAsync(usedBefore, cancellationToken).ConfigureAwait(false);
     }
 
-    private void LeaveUnused(IEnumerable<ISyncProvider> before)
+    private async Task LeaveUnusedAsync(List<(ISyncProvider Provider, SyncSpot? Spot)> before, CancellationToken cancellationToken)
     {
-        foreach (var provider in before.Except(Chosen().Select(u => u.Provider)))
+        // A sync that was still running can have moved to another gist after the one to clean up was written down.
+        var writing = Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write)).Select(u => u.Provider).ToList();
+        var moved = before.Where(b => !writing.Contains(b.Provider) && b.Spot?.Id is not null && b.Provider.Spot(Library) is { Id: not null } now && now.Id != b.Spot.Id)
+            .Select(b => Leaving(b.Provider, b.Provider.Spot(Library)!)).ToList();
+        if (moved.Count > 0)
+        {
+            lock (_settingsLock)
+            {
+                SaveSetting("retiring", Write([.. Pending(), .. moved]));
+            }
+
+            if (await RetirePendingAsync(true, cancellationToken).ConfigureAwait(false) is { } problem)
+            {
+                SetProblem(problem);
+            }
+        }
+
+        foreach (var provider in before.Select(b => b.Provider).Except(Chosen().Select(u => u.Provider)))
         {
             provider.Leave(Library);
         }
@@ -357,9 +374,9 @@ public sealed class SyncService : IDisposable
             var known = Pending();
             foreach (var provider in Providers.Where(p => older.Split(';').Contains(p.Id)))
             {
-                if (provider.Spot(Library) is { } spot)
+                if (provider.Spot(Library) is not null)
                 {
-                    known.Add(new Retiring(provider.Id, spot));
+                    known.Add(new Retiring(provider.Id, LastSpot(provider)));
                 }
                 else
                 {

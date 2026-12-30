@@ -190,7 +190,7 @@ public sealed class SyncEngine : IDisposable
             if (_store.HiddenInUnfinishedCopy(gone.Path) is { } folder)
             {
                 // Left out, they would look deleted, and the other devices would trash their copies.
-                throw new IOException($"\"{folder}\" has the hidden file .onething-unfinished-copy in it, so One Thing leaves that folder alone and can't see the tasks you had there. Sync waits, so your other devices keep them. Delete that hidden file if the folder is yours, or move the folder's files somewhere else.");
+                throw new IOException($"\"{folder}\" has the hidden file .onething-unfinished-copy in it, so One Thing leaves that folder alone and can't see the tasks you had there. Sync waits, so your other devices keep them. Delete that hidden file if the folder is yours, or move its files into another tab's folder.");
             }
         }
 

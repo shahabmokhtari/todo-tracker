@@ -1389,7 +1389,7 @@ public final class VaultStore {
     /// What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted).
     private func ensureNotInUnfinishedCopy(_ rel: String) throws {
         if let folder = unfinishedCopyAround(rel) {
-            throw SyncDataError("\"\(folder)\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.")
+            throw SyncDataError("\"\(folder)\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Use another folder, or delete the hidden file .onething-unfinished-copy in it if the folder is yours.")
         }
     }
 

@@ -24,6 +24,9 @@ internal sealed class FakeGitHub : HttpMessageHandler
     /// <summary>Waited for right before a gist is made (a slow answer).</summary>
     public Func<Task>? BeforeCreate { get; set; }
 
+    /// <summary>Waited for right before the account's gists are listed.</summary>
+    public Func<Task>? BeforeList { get; set; }
+
     /// <summary>The next gist is made, but the answer never arrives.</summary>
     public bool LoseCreated { get; set; }
 
@@ -111,6 +114,11 @@ internal sealed class FakeGitHub : HttpMessageHandler
         if (request.Method == HttpMethod.Post && BeforeCreate is { } wait)
         {
             await wait();
+        }
+
+        if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/gists" && BeforeList is { } waitToList)
+        {
+            await waitToList();
         }
 
         lock (_lock)

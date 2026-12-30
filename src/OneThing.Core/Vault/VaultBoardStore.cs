@@ -1770,7 +1770,7 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
     {
         if (UnfinishedCopyAround(rel) is { } dir)
         {
-            throw new IOException($"\"{dir}\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Move or rename that folder, then try again.");
+            throw new IOException($"\"{dir}\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Use another folder, or delete the hidden file .onething-unfinished-copy in it if the folder is yours.");
         }
     }
 
