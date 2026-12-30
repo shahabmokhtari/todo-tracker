@@ -72,7 +72,7 @@ calm until it matters.
 
 | iPhone (SwiftUI) | Browser side panel |
 |---|---|
-| ![The SwiftUI app on iPhone: the focus card, Do now, Waiting, Done today and Workstreams](docs/images/macos-ios-light.png) | ![The Edge and Chrome side panel](docs/images/browser-extension.png) |
+| ![The SwiftUI app on iPhone: the focus card, Do now, the running timers and the tab bar](docs/images/macos-ios-light.png) | ![The Edge and Chrome side panel](docs/images/browser-extension.png) |
 
 </details>
 
