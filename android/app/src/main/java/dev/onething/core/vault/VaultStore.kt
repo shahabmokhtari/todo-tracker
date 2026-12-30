@@ -1140,6 +1140,7 @@ class VaultStore(
         val pending = ArrayDeque((root.listFiles() ?: emptyArray()).filter { it.isDirectory && plain(it) && !Files.isSymbolicLink(it.toPath()) }.sortedBy { it.name })
         while (pending.isNotEmpty()) {
             val dir = pending.removeLast()
+            if (File(dir, VaultFiles.UNFINISHED_COPY_MARK).exists()) continue
             val children = (dir.listFiles() ?: emptyArray()).sortedBy { it.name }
             for (f in children) if ((f.isFile || Files.isSymbolicLink(f.toPath())) && plain(f)) relative(f).takeIf(VaultFiles::isSyncablePath)?.let(result::add)
             for (d in children) if (d.isDirectory && plain(d) && !Files.isSymbolicLink(d.toPath())) pending.addLast(d)

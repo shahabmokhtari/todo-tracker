@@ -30,8 +30,16 @@
 
       <h2>Your tasks</h2>
       <p>Your tasks, notes and pictures stay in your tasks folder and in the app's data folder on your computer or
-        phone. Nothing from them is sent to us, ever. Sync, connectors and AI apps only see what you connect them to,
-        and only when you switch them on.</p>
+        phone. Nothing from them is sent to us, unless you type it into a feedback note yourself. Sync, connectors and AI
+        apps only see what you connect them to. On a computer, sync is on by itself when OneDrive or iCloud Drive is
+        there (it uses your own account); everything else, and sync on a phone or a TV, is off until you switch it on.</p>
+      <p>Sync through GitHub uses a gist that GitHub calls <em>secret</em>: it isn't listed or searchable, but anyone who has
+        its link can open it, and it isn't encrypted there. One Thing asks GitHub right
+        before each write and stops when it says the gist is public; one made public in that very moment can still get that
+        write, and One Thing then says so. Turning that sync off on a computer takes that computer's tasks out of the gist. If
+        the gist can't be reached then, One Thing says so and tries again while it runs; what it can't reach stays there. On a
+        phone or a TV, turning it off only forgets the token. GitHub keeps a gist's earlier versions until you delete the gist,
+        so to be sure that nothing is left there, delete it on GitHub.</p>
 
       <h2 id="feedback">Send feedback</h2>
       <p>Send feedback (in Settings, the menus, or a shake on a phone) sends a note to the people who make One Thing.
@@ -40,7 +48,8 @@
         <li><strong>Your note</strong> and the kind you picked (Bug, Idea or Other).</li>
         <li><strong>Your email, only if you type one</strong>, so we can reply.</li>
         <li><strong>Coarse facts about the app:</strong> the platform, the app version, the system version, the device
-          model (on a computer, the processor type), your language, the screen size, and how you opened it: a button
+          model (in the Mac app, the Mac's model; elsewhere on a computer, the processor type), your language, the
+          screen size (not from the Mac app's own sheet), and how you opened it: a button
           or a menu, a shake, a link on a web page, or a QR code.</li>
       </ul>
       <p><strong>Never sent:</strong> your tasks or anything in them, your name, any user, install or advertising id,
@@ -48,9 +57,14 @@
       <p><strong>Where it goes:</strong> to <code>issues.awesomehq.app</code>, a small relay that files it as an issue
         on One Thing's <a href="https://github.com/shahabmokhtari/todo-tracker/issues">GitHub repository</a>. That
         repository is public: anyone can read your note there, with its kind, the platform, the app version and how you
-        opened the sheet. Leave out anything private. Your email, system version, device model, language and screen size
-        aren't posted. The relay keeps your IP address only in memory, to limit how many notes
-        can be sent a minute, and deletes its own copy of the note 30 days after filing it (90 days if it couldn't be filed).</p>
+        opened the sheet, and a reference number. The issue's title has your note's first line in it. Leave out anything
+        private: what you write in the note itself is posted as you wrote it, an email address or a name included.</p>
+      <p>Your email, system version, device model, language and screen size aren't posted. They go to the relay in a
+        separate, private part that is never put in the issue. If the relay didn't keep your email, the app says after you
+        send that we can't reply.</p>
+      <p>The relay keeps your IP address only in memory, to limit how many notes can be sent a minute. It deletes its own
+        copy of the note, with anything private it kept, 30 days after filing it (90 days if it couldn't be filed);
+        backups of its database that our hosting provider keeps can hold them for a limited time after that. The issue stays on GitHub until it's deleted there.</p>
       <p><strong>What it's used for:</strong> support (reading your note and, if you gave an email, replying) and
         making the app work better. It's not used for tracking or advertising. The note isn't tied to an account or an
         id; if you type your email, it's kept with that note and those facts, so together they can say who you are.</p>

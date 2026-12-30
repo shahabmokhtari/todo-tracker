@@ -23,6 +23,7 @@ final class FeedbackTests: XCTestCase {
         if let maxContact = relay["maxContact"] as? Int { XCTAssertEqual(Feedback.maxContact, maxContact) }
         let texts = try XCTUnwrap(f["texts"] as? [String: String])
         XCTAssertEqual(Feedback.sentText, texts["sent"])
+        XCTAssertEqual(Feedback.sentNoReplyText, texts["sentNoReply"])
         XCTAssertEqual(Feedback.retryText, texts["retry"])
         XCTAssertEqual(Feedback.failedText, texts["failed"])
         XCTAssertEqual(Feedback.publicNotice, texts["publicNotice"])
@@ -102,6 +103,40 @@ final class FeedbackTests: XCTestCase {
         for c in try XCTUnwrap(fixture()["outcomes"] as? [[String: Any]]) {
             XCTAssertEqual(Feedback.classify(status: c["status"] as? Int).rawValue, c["outcome"] as? String, "\(c)")
         }
+    }
+
+    func testARetryKeepsItsIDOnlyWhileItIsTheSameNote() throws {
+        for c in try XCTUnwrap(fixture()["tries"] as? [[String: Any]]) {
+            var id = "first"
+            var tried: String?
+            for (i, s) in (c["steps"] as! [[String: Any]]).enumerated() {
+                let draft = FeedbackDraft(kind: FeedbackKind(rawValue: s["kind"] as! String)!, message: s["message"] as! String, contact: s["contact"] as? String, clientID: id)
+                let key = Feedback.tryKey(draft)
+                let next = Feedback.clientID(id, tried: tried, key: key)
+                XCTAssertEqual(next != id, s["newId"] as! Bool, "\(c["name"]!), try \(i + 1)")
+                id = next
+                tried = s["outcome"] as? String == "changed" ? "" : key
+            }
+        }
+    }
+
+    func testAnEmailThatWasntKeptIsNeverPromisedAReply() async throws {
+        let replies = try XCTUnwrap(fixture()["replies"] as? [[String: Any]])
+        XCTAssertFalse(replies.isEmpty)
+        for c in replies {
+            let answer = Data((c["answer"] as! String).utf8)
+            XCTAssertEqual(Feedback.classify(status: c["status"] as? Int, gaveContact: c["gaveContact"] as! Bool, answer: answer).rawValue, c["outcome"] as? String, "\(c)")
+        }
+        // And through the client: the fake relay answers like one that doesn't know about private details.
+        FakeRelay.reset(statuses: [202, 202])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeRelay.self]
+        let client = FeedbackClient(session: URLSession(configuration: configuration), sendsForReal: true)
+        let device = FeedbackDevice(platform: "iOS")
+        let withEmail = await client.send(try XCTUnwrap(Feedback.body(FeedbackDraft(message: "Hi", contact: "nobody@example.com"), device: device)))
+        let without = await client.send(try XCTUnwrap(Feedback.body(FeedbackDraft(message: "Hi"), device: device)))
+        XCTAssertEqual(withEmail, .sentNoReply)
+        XCTAssertEqual(without, .sent)
     }
 
     func testTheCounterCountsCodePoints() {

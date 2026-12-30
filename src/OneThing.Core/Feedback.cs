@@ -6,7 +6,7 @@ namespace OneThing.Core;
 
 /// <summary>What the person wrote in the feedback sheet: a kind (bug, idea, other), the note, an optional email.</summary>
 /// <param name="Source">How the sheet was opened: button, shake, page or qr.</param>
-/// <param name="ClientId">Made once per sheet and sent again on a retry, so a note is never filed twice.</param>
+/// <param name="ClientId">The same when the same note is sent again (the relay keeps it once); a new one once it was edited.</param>
 public sealed record FeedbackDraft(string Kind, string? Message, string? Contact, string Source, string ClientId);
 
 /// <summary>Coarse facts about the app and device sent with feedback (never anything from the tasks, no ids).</summary>
@@ -18,8 +18,14 @@ public enum FeedbackOutcome
     /// <summary>Filed (or already filed): say thanks and close.</summary>
     Sent,
 
+    /// <summary>Filed, but the email that came with it wasn't kept: say thanks, and that there can be no reply.</summary>
+    SentNoReply,
+
     /// <summary>Offline, too many notes or the relay is down: keep the draft and try again with the same id.</summary>
     Retry,
+
+    /// <summary>The relay has another note with this id (an earlier try did arrive): keep the draft, for a new id.</summary>
+    Changed,
 
     /// <summary>Refused: say something went wrong.</summary>
     Failed,
@@ -49,17 +55,21 @@ public static class Feedback
     public static class Texts
     {
         public const string Sent = "Thanks — we read every note.";
+        public const string SentNoReply = "Thanks — we read every note. We couldn’t keep your email, so we can’t reply.";
         public const string Retry = "Couldn’t send — check your connection and try again.";
+        public const string Changed = "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note.";
         public const string Failed = "Couldn’t send your note: something went wrong on our side. Please try again later.";
         /// <summary>Shown with the note, before Send: what becomes public.</summary>
-        public const string PublicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private.";
+        public const string PublicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private.";
         public const string FinePrint = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.";
         public const string ContactHint = "Only if you’d like a reply. It isn’t posted on GitHub.";
 
         public static string For(FeedbackOutcome outcome) => outcome switch
         {
             FeedbackOutcome.Sent => Sent,
+            FeedbackOutcome.SentNoReply => SentNoReply,
             FeedbackOutcome.Retry => Retry,
+            FeedbackOutcome.Changed => Changed,
             _ => Failed,
         };
     }
@@ -215,13 +225,41 @@ public static class Feedback
         return body;
     }
 
-    /// <summary>What the relay's answer means: 2xx sent; no answer, 408, 429 or 5xx try again; anything else failed.</summary>
+    /// <summary>What the relay's answer means: 2xx sent; no answer, 408, 429 or 5xx try again; 409 another note's id; anything else failed.</summary>
     public static FeedbackOutcome Classify(int? status) => status switch
     {
         null or 408 or 429 or >= 500 and <= 599 => FeedbackOutcome.Retry,
         >= 200 and <= 299 => FeedbackOutcome.Sent,
+        409 => FeedbackOutcome.Changed,
         _ => FeedbackOutcome.Failed,
     };
+
+    /// <summary>
+    /// The same, with what the answer says. Sent only with the relay's <c>ref</c>: a Wi-Fi's sign-in page answers 200 too.
+    /// And for a note that had an email, a reply is only promised when the relay says it kept it (<c>"contact": "kept"</c>):
+    /// an older relay takes the note and drops the email without a word.
+    /// </summary>
+    public static FeedbackOutcome Classify(int? status, bool gaveContact, string? answer)
+    {
+        var outcome = Classify(status);
+        if (outcome != FeedbackOutcome.Sent)
+        {
+            return outcome;
+        }
+
+        JsonObject? said;
+        try
+        {
+            said = JsonNode.Parse(answer ?? string.Empty) as JsonObject;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            said = null;
+        }
+
+        string? Text(string name) => said?[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+        return string.IsNullOrEmpty(Text("ref")) ? FeedbackOutcome.Retry : gaveContact && Text("contact") != "kept" ? FeedbackOutcome.SentNoReply : FeedbackOutcome.Sent;
+    }
 
     /// <summary>The platform name in titles and labels for the OS this process runs on.</summary>
     public static string ThisPlatform() =>

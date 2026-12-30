@@ -177,6 +177,8 @@ class PhoneSync(
         val backend = backends.of(place)
         backend.token?.let { signIn -> check(token != null || settings.token != null) { signIn.missing } }
         val clean = library.trim().ifEmpty { SyncSettings.DEFAULT_LIBRARY }
+        // Another token may be another account's: its gist is looked up again.
+        if (token != null && token.trim() != settings.token) settings.gistId = null
         // Sealed first: if the keystore fails, sync stays off (never on without its token).
         if (token != null) settings.token = token.trim()
         if (settings.place != place || settings.library != clean) settings.gistId = null

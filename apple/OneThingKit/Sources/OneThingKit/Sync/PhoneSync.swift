@@ -88,9 +88,10 @@ public final class SyncSettingsStore: @unchecked Sendable {
         defaults.set(saved, forKey: Self.settingsKey)
     }
 
-    /// Sync off: the place and the token are forgotten (the tasks on this phone stay as they are).
+    /// Sync off: the place, its gists and the token are forgotten (the tasks on this phone stay as they are).
     public func clear() {
         defaults.removeObject(forKey: Self.settingsKey)
+        forgetGists()
         secrets.remove(Self.tokenKey)
     }
 
@@ -100,7 +101,15 @@ public final class SyncSettingsStore: @unchecked Sendable {
     public func removeToken() { secrets.remove(Self.tokenKey) }
 
     @discardableResult
-    public func setToken(_ token: String) -> Bool { secrets.write(Self.tokenKey, token) }
+    public func setToken(_ token: String) -> Bool {
+        // It may be another account's: the gist is looked up again (the same account's is found where it was).
+        if token != self.token { forgetGists() }
+        return secrets.write(Self.tokenKey, token)
+    }
+
+    private func forgetGists() {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.gistKey + "-") { defaults.removeObject(forKey: key) }
+    }
 
     /// The gist a library uses (found or made on the first sync).
     public func gistId(_ library: String) -> String? { defaults.string(forKey: Self.gistKey + "-" + Self.hash(library)) }

@@ -68,10 +68,12 @@ sign --identifier app.awesomehq.onething.server --entitlements "$repo/apple/Supp
 sign --entitlements "$(entitlements Widgets-AppStore.entitlements app.awesomehq.onething.widgets)" "$appex"
 sign --entitlements "$(entitlements OneThing-AppStore.entitlements app.awesomehq.onething)" "$app"
 
-"$repo/build/mac-app-store-check.sh" "$app"
+store=(); [ "$identity" = - ] || store=(--store)
+"$repo/build/mac-app-store-check.sh" "$app" ${store[@]+"${store[@]}"}
 
 if [ "$identity" != - ]; then
   productbuild --component "$app" /Applications --sign "$MAC_INSTALLER_IDENTITY" "$out/OneThing.pkg"
+  python3 -I "$repo/build/mac_app_store_parts.py" --installer "$out/OneThing.pkg" "$app"
   echo "For App Store Connect (not uploaded): $out/OneThing.pkg"
 fi
 echo "Built $app"

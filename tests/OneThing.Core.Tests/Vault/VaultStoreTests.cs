@@ -361,6 +361,30 @@ public sealed class VaultStoreTests : IDisposable
         Assert.Equal(["Work", "Personal"], await store.ReadAsync(b => b.Groups.Select(g => g.Name).ToList()));
     }
 
+    /// <summary>The Mac app's folder move leaves these (TasksFolderMove.swift): the mark says so, not the name.</summary>
+    [Fact]
+    public async Task An_unfinished_copy_never_syncs_wherever_it_is_but_a_folder_that_only_has_its_name_does()
+    {
+        var store = Open();
+        await Add(store, "Plan");
+        foreach (var copy in new[] { "_One Thing unfinished copy", Path.Combine("_Notes", "moved here") })
+        {
+            Directory.CreateDirectory(P(copy, "Work"));
+            await File.WriteAllTextAsync(P(copy, VaultFiles.UnfinishedCopyMark), "", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(P(copy, "AGENTS.md"), "private", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(P(copy, "Work", "Old.md"), "private", TestContext.Current.CancellationToken);
+        }
+
+        Directory.CreateDirectory(P("_One Thing unfinished copy 2"));
+        await File.WriteAllTextAsync(P("_One Thing unfinished copy 2", "Mine.md"), "mine", TestContext.Current.CancellationToken);
+        store.MarkDirty();
+
+        var paths = (await store.ReadSyncAsync(TestContext.Current.CancellationToken)).Entries.Values.Select(e => e.Path).ToList();
+        Assert.DoesNotContain(paths, p => p.Contains("AGENTS.md", StringComparison.Ordinal) || p.Contains("Old.md", StringComparison.Ordinal));
+        Assert.Contains("_One Thing unfinished copy 2/Mine.md", paths);
+        Assert.Contains("Work/Plan.md", paths);
+    }
+
     [Fact]
     public async Task Settings_a_newer_version_added_are_kept_when_this_one_saves()
     {

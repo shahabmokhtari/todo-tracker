@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using OneThing.Core.Sync;
@@ -7,160 +6,6 @@ using OneThing.Core.Vault;
 using Xunit;
 
 namespace OneThing.Core.Tests.Sync;
-
-/// <summary>A GitHub gist API in memory: ETags, 304s, history versions, truncated files.</summary>
-internal sealed class FakeGitHub : HttpMessageHandler
-{
-    private readonly Lock _lock = new();
-    private readonly Dictionary<string, (Dictionary<string, string> Files, List<string> History, string Description)> _gists = [];
-
-    public int FullReads { get; private set; }
-
-    public int NotModified { get; private set; }
-
-    public string? Token { get; set; } = "token";
-
-    /// <summary>Files bigger than this come back truncated (with a raw_url).</summary>
-    public int TruncateAt { get; set; } = int.MaxValue;
-
-    public IReadOnlyDictionary<string, string> Files(string id)
-    {
-        lock (_lock)
-        {
-            return new Dictionary<string, string>(_gists[id].Files);
-        }
-    }
-
-    /// <summary>Changes a file behind the devices' backs (a damaged or half-written one).</summary>
-    public void Replace(string id, string name, string content)
-    {
-        lock (_lock)
-        {
-            _gists[id].Files[name] = content;
-            _gists[id].History.Insert(0, $"v{_gists[id].History.Count + 1}");
-        }
-    }
-
-    public IEnumerable<string> Ids
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return [.. _gists.Keys];
-            }
-        }
-    }
-
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        var body = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
-        lock (_lock)
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            if (request.RequestUri.Host == "raw.example")
-            {
-                // Not a GitHub host: the token must not be sent there.
-                if (request.Headers.Authorization is not null)
-                {
-                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("token leaked") };
-                }
-
-                var (gistId, name) = (path.Split('/')[1], Uri.UnescapeDataString(path.Split('/')[2]));
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_gists[gistId].Files[name]) };
-            }
-
-            if (request.Headers.Authorization?.Parameter != Token)
-            {
-                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}") };
-            }
-
-            if (request.Method == HttpMethod.Get && path == "/gists")
-            {
-                var list = new JsonArray([.. _gists.Select(g => (JsonNode)new JsonObject
-                {
-                    ["id"] = g.Key,
-                    ["description"] = g.Value.Description,
-                    ["files"] = new JsonObject([.. g.Value.Files.Keys.Select(f => KeyValuePair.Create(f, (JsonNode?)new JsonObject { ["filename"] = f }))]),
-                })]);
-                return Json(list, null);
-            }
-
-            if (request.Method == HttpMethod.Post && path == "/gists")
-            {
-                var id = $"g{_gists.Count + 1}";
-                _gists[id] = (new Dictionary<string, string>(), [], body!["description"]!.GetValue<string>());
-                Apply(id, body);
-                return Json(Gist(id), ETag(id));
-            }
-
-            var gist = path["/gists/".Length..];
-            if (!_gists.ContainsKey(gist))
-            {
-                return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") };
-            }
-
-            if (request.Method == HttpMethod.Get)
-            {
-                if (request.Headers.IfNoneMatch.Any(t => t.Tag == ETag(gist)))
-                {
-                    NotModified++;
-                    return new HttpResponseMessage(HttpStatusCode.NotModified);
-                }
-
-                FullReads++;
-                return Json(Gist(gist), ETag(gist));
-            }
-
-            Apply(gist, body!);
-            return Json(Gist(gist), ETag(gist));
-        }
-    }
-
-    private void Apply(string id, JsonNode body)
-    {
-        foreach (var (name, file) in body["files"]!.AsObject())
-        {
-            if (file is null)
-            {
-                _gists[id].Files.Remove(name);
-            }
-            else
-            {
-                _gists[id].Files[name] = file["content"]!.GetValue<string>();
-            }
-        }
-
-        _gists[id].History.Insert(0, $"v{_gists[id].History.Count + 1}");
-    }
-
-    private JsonObject Gist(string id)
-    {
-        var (files, history, description) = _gists[id];
-        return new JsonObject
-        {
-            ["id"] = id,
-            ["description"] = description,
-            ["files"] = new JsonObject([.. files.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)(f.Value.Length > TruncateAt
-                ? new JsonObject { ["content"] = f.Value[..TruncateAt], ["truncated"] = true, ["raw_url"] = $"https://raw.example/{id}/{Uri.EscapeDataString(f.Key)}" }
-                : new JsonObject { ["content"] = f.Value, ["truncated"] = false })))]),
-            ["history"] = new JsonArray([.. history.Select(v => (JsonNode)new JsonObject { ["version"] = v })]),
-        };
-    }
-
-    private string ETag(string id) => $"\"{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', _gists[id].History) + string.Concat(_gists[id].Files.Select(f => f.Key + f.Value)))))[..16]}\"";
-
-    private static HttpResponseMessage Json(JsonNode node, string? etag)
-    {
-        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(node.ToJsonString(), Encoding.UTF8, "application/json") };
-        if (etag is not null)
-        {
-            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(etag);
-        }
-
-        return response;
-    }
-}
 
 public sealed class GistRemoteTests : IDisposable
 {
@@ -216,6 +61,27 @@ public sealed class GistRemoteTests : IDisposable
         Assert.Equal(["From the desktop", "From the laptop"], await Titles(desktop));
         Assert.Contains(GistRemote.Marker, _github.Files(id).Keys);
         Assert.Equal(3, _github.Files(id).Count);
+    }
+
+    /// <summary>GitHub can't be told "only if it's still private", so it's looked at again in the answer to the write.</summary>
+    [Theory]
+    [InlineData(true, "became public while")]
+    [InlineData(null, "couldn't make sure")]
+    public async Task A_gist_that_goes_public_between_the_check_and_the_write_is_said_at_once(bool? then, string said)
+    {
+        var (laptop, laptopSync) = Device("Laptop");
+        await laptopSync.SyncAsync(TestContext.Current.CancellationToken);
+        var id = Assert.Single(_github.Ids);
+        await laptop.UpdateAsync(b => b.AddTask(new NewTask("Hello"), Actor.User, T0));
+        _github.BeforeWrite = () => _github.SetPublic(id, then);
+
+        var problem = await Assert.ThrowsAsync<InvalidOperationException>(() => laptopSync.SyncAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains(said, problem.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nothing was sent", problem.Message, StringComparison.Ordinal);
+        var writes = _github.Writes;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => laptopSync.SyncAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(writes, _github.Writes);
     }
 
     [Fact]
@@ -354,6 +220,123 @@ public sealed class GistRemoteTests : IDisposable
         Assert.Contains("First", await Titles(desktop));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public async Task A_gist_that_isnt_known_to_be_private_gets_no_tasks(bool? visibility)
+    {
+        // Found by its name and marker, as a second computer finds it: anyone could read what's sent there.
+        var (_, laptopSync) = Device("Laptop");
+        await laptopSync.SyncAsync(TestContext.Current.CancellationToken);
+        var id = Assert.Single(_github.Ids);
+        _github.SetPublic(id, visibility);
+        var writes = _github.Writes;
+
+        var (desktop, desktopSync) = Device("Desktop");
+        await desktop.UpdateAsync(b => b.AddTask(new NewTask("Private plans"), Actor.User, T0));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => desktopSync.SyncAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("private", error.Message, StringComparison.Ordinal);
+        Assert.Equal(writes, _github.Writes);
+        Assert.Single(_github.Ids);
+    }
+
+    [Fact]
+    public async Task A_gist_made_public_later_stops_the_next_write_and_starting_over_makes_a_private_one()
+    {
+        var (laptop, laptopSync) = Device("Laptop");
+        await laptopSync.SyncAsync(TestContext.Current.CancellationToken);
+        await laptopSync.SyncAsync(TestContext.Current.CancellationToken);
+        var id = Assert.Single(_github.Ids);
+        _github.SetPublic(id, true);
+        var writes = _github.Writes;
+        await laptop.UpdateAsync(b => b.AddTask(new NewTask("Private plans"), Actor.User, T0));
+
+        // Every time, not only the first; and never by quietly making another one.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => laptopSync.SyncAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => laptopSync.SyncAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(writes, _github.Writes);
+        Assert.Single(_github.Ids);
+
+        // The person deletes it: still paused, until they start over (sync off and on forgets which gist it was).
+        _github.Remove(id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => laptopSync.SyncAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(_github.Ids);
+        File.Delete(Path.Combine(_root, "Laptop", "gist-id"));
+        await laptopSync.SyncAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(_github.Files(Assert.Single(_github.Ids)).Values, f => f.Contains("Private plans", StringComparison.Ordinal) || f.Length > 200);
+    }
+
+    [Fact]
+    public async Task Publishing_and_forgetting_check_the_gist_again_first()
+    {
+        // The engine reads before it writes, but the gist can change in between.
+        string? saved = null;
+        var remote = new GistRemote(_http, _ => Task.FromResult("token"), () => saved, id => saved = id);
+        var snapshot = new DeviceSnapshot("me1", "Me", T0, []);
+        await remote.PublishAsync(snapshot, _ => [], null, TestContext.Current.CancellationToken);
+        await remote.ReadAsync("me1", null, TestContext.Current.CancellationToken);
+        _github.SetPublic(Assert.Single(_github.Ids), true);
+        var writes = _github.Writes;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => remote.PublishAsync(snapshot, _ => [], null, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => remote.ForgetAsync("other1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(writes, _github.Writes);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Another_gist_never_stands_in_for_the_remembered_one(bool goesPublic, bool otherIsOlder)
+    {
+        // Review finding: with the remembered gist gone, any other private gist of the same name was quietly used instead.
+        var snapshot = new DeviceSnapshot("me1", "Me", T0, []);
+        await new GistRemote(_http, _ => Task.FromResult("token"), () => null, _ => { }).PublishAsync(snapshot, _ => [], null, TestContext.Current.CancellationToken);
+        _github.Copy("g1");
+        var (mine, other) = otherIsOlder ? ("g2", "g1") : ("g1", "g2");
+        string? saved = mine;
+        GistRemote Start() => new(_http, _ => Task.FromResult("token"), () => saved, id => saved = id);
+        async Task Paused(Func<Task> work) => Assert.StartsWith("Sync is paused", (await Assert.ThrowsAsync<InvalidOperationException>(work)).Message, StringComparison.Ordinal);
+        var writes = _github.Writes;
+
+        if (goesPublic)
+        {
+            _github.SetPublic(mine, true);
+            var used = Start();
+            await Paused(() => used.PublishAsync(snapshot, _ => [], null, TestContext.Current.CancellationToken));
+            await Paused(() => used.PublishAsync(snapshot, _ => [], null, TestContext.Current.CancellationToken));
+            await Paused(() => Start().ReadAsync("me1", null, TestContext.Current.CancellationToken));
+        }
+
+        _github.Remove(mine);
+        var remote = Start();
+        await Paused(() => remote.ReadAsync("me1", null, TestContext.Current.CancellationToken));
+        await Paused(() => remote.PublishAsync(snapshot, _ => [], null, TestContext.Current.CancellationToken));
+        await Paused(() => remote.ForgetAsync("other1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(mine, saved);
+        Assert.Equal(writes, _github.Writes);
+        Assert.Equal(0, _github.FullReads);
+        Assert.Equal([other], _github.Ids);
+    }
+
+    [Fact]
+    public async Task A_remembered_gist_this_account_doesnt_have_is_not_used()
+    {
+        // Another account signed in, or the gist was deleted: sync stops and says so, and makes nothing by itself.
+        var (_, laptopSync) = Device("Laptop");
+        Directory.CreateDirectory(Path.Combine(_root, "Laptop"));
+        await File.WriteAllTextAsync(Path.Combine(_root, "Laptop", "gist-id"), "someone-elses", TestContext.Current.CancellationToken);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => laptopSync.SyncAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("account", error.Message, StringComparison.Ordinal);
+        Assert.Empty(_github.Ids);
+    }
+
     [Fact]
     public async Task A_rejected_sign_in_says_how_to_fix_it()
     {
@@ -377,6 +360,11 @@ public sealed class GistRemoteTests : IDisposable
         }
     }
 
+    /// <summary>What GitHub's list says about the sync gist this account has.</summary>
+    private const string Mine = """[{"id":"g1","description":"One Thing sync: OneThing","public":false,"files":{"onething-sync.md":{}}}]""";
+
+    private const string Private = "\"description\":\"One Thing sync: OneThing\",\"public\":false,";
+
     private static HttpResponseMessage Redirect(string to) => new(HttpStatusCode.Found) { Headers = { Location = new Uri(to) } };
 
     private static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
@@ -386,9 +374,9 @@ public sealed class GistRemoteTests : IDisposable
     {
         using var handler = new Recording(r => r.RequestUri!.AbsolutePath switch
         {
-            "/gists" => Ok("[]"),
+            "/gists" => Ok(Mine),
             "/gists/g1" => Redirect("https://evil.example/steal"),
-            _ => Ok("{\"files\":{}}"),
+            _ => Ok("{" + Private + "\"files\":{\"onething-sync.md\":{}}}"),
         });
         using var http = new HttpClient(handler);
         var remote = new GistRemote(http, _ => Task.FromResult("secret"), () => "g1", _ => { });
@@ -402,12 +390,12 @@ public sealed class GistRemoteTests : IDisposable
     [Fact]
     public async Task A_redirect_that_isnt_https_or_never_ends_is_refused()
     {
-        using var insecure = new Recording(r => r.RequestUri!.AbsolutePath == "/gists" ? Ok("[]") : Redirect("http://api.github.com/gists/g2"));
+        using var insecure = new Recording(r => r.RequestUri!.AbsolutePath == "/gists" ? Ok(Mine) : Redirect("http://api.github.com/gists/g2"));
         using var http1 = new HttpClient(insecure);
         await Assert.ThrowsAsync<HttpRequestException>(() => new GistRemote(http1, _ => Task.FromResult("secret"), () => "g1", _ => { }).ReadAsync("me", null, TestContext.Current.CancellationToken));
         Assert.DoesNotContain(insecure.Sent, s => s.Uri.Scheme == "http");
 
-        using var loop = new Recording(r => r.RequestUri!.AbsolutePath == "/gists" ? Ok("[]") : Redirect("https://api.github.com/gists/g1"));
+        using var loop = new Recording(r => r.RequestUri!.AbsolutePath == "/gists" ? Ok(Mine) : Redirect("https://api.github.com/gists/g1"));
         using var http2 = new HttpClient(loop);
         await Assert.ThrowsAsync<HttpRequestException>(() => new GistRemote(http2, _ => Task.FromResult("secret"), () => "g1", _ => { }).ReadAsync("me", null, TestContext.Current.CancellationToken));
         Assert.True(loop.Sent.Count(s => s.Uri.AbsolutePath == "/gists/g1") <= 6);
@@ -421,8 +409,8 @@ public sealed class GistRemoteTests : IDisposable
         {
             using var handler = new Recording(r => r.RequestUri!.AbsolutePath switch
             {
-                "/gists" => Ok("[]"),
-                "/gists/g1" => Ok("{\"files\":{\"device-other1.json\":{\"truncated\":true,\"raw_url\":\"https://" + host + "/raw/device-other1.json\"}}}"),
+                "/gists" => Ok(Mine),
+                "/gists/g1" => Ok("{" + Private + "\"files\":{\"onething-sync.md\":{},\"device-other1.json\":{\"truncated\":true,\"raw_url\":\"https://" + host + "/raw/device-other1.json\"}}}"),
                 _ => Ok(bundle),
             });
             using var http = new HttpClient(handler);

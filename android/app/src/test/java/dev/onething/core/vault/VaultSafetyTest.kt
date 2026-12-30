@@ -37,6 +37,23 @@ class VaultSafetyTest {
         dir.deleteRecursively()
     }
 
+    /** The Mac app's folder move leaves these: the mark says so, not the name. */
+    @Test
+    fun anUnfinishedCopyNeverSyncsWhereverItIsButAFolderWithOnlyItsNameDoes() {
+        val store = open()
+        for (copy in listOf("_One Thing unfinished copy", "_Notes/moved here")) {
+            File(root, "$copy/Work").mkdirs()
+            File(root, "$copy/${VaultFiles.UNFINISHED_COPY_MARK}").writeText("")
+            File(root, "$copy/AGENTS.md").writeText("private")
+            File(root, "$copy/Work/Old.md").writeText("private")
+        }
+        File(root, "_One Thing unfinished copy 2").mkdirs()
+        File(root, "_One Thing unfinished copy 2/Mine.md").writeText("mine")
+        val paths = store.readSync().entries.values.map { it.path }
+        assertFalse(paths.any { it.endsWith("AGENTS.md") || it.endsWith("Old.md") })
+        assertTrue("_One Thing unfinished copy 2/Mine.md" in paths)
+    }
+
     @Test
     fun aTaskLastEditedLongAgoStaysInTheTrashFor30DaysAfterItWasDeleted() {
         val store = open()

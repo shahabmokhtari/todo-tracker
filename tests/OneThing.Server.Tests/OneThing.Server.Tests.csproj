@@ -12,6 +12,7 @@
     <ProjectReference Include="..\FakeAcpAgent\FakeAcpAgent.csproj" />
     <!-- The pretend Notion and Microsoft Graph the connector tests in Core use. -->
     <Compile Include="..\OneThing.Core.Tests\Connectors\Fake*.cs" LinkBase="Connectors" />
+    <Compile Include="..\OneThing.Core.Tests\Sync\FakeGitHub.cs" LinkBase="Sync" />
   </ItemGroup>
 </Project>
 

@@ -61,6 +61,17 @@ public sealed class FeedbackFixtureTests
     }
 
     [Fact]
+    public void An_email_that_wasnt_kept_is_never_promised_a_reply()
+    {
+        Assert.NotEmpty(Fixture["replies"]!.AsArray());
+        foreach (var r in Fixture["replies"]!.AsArray())
+        {
+            var outcome = Feedback.Classify(r!["status"]!.GetValue<int>(), r["gaveContact"]!.GetValue<bool>(), r["answer"]!.GetValue<string>());
+            Assert.Equal(r["outcome"]!.GetValue<string>(), outcome.ToString(), ignoreCase: true);
+        }
+    }
+
+    [Fact]
     public void The_relay_its_key_the_kinds_and_the_words_are_the_shared_ones()
     {
         var relay = Fixture["relay"]!;
@@ -73,7 +84,9 @@ public sealed class FeedbackFixtureTests
 
         var texts = Fixture["texts"]!;
         Assert.Equal(Feedback.Texts.Sent, texts["sent"]!.GetValue<string>());
+        Assert.Equal(Feedback.Texts.SentNoReply, texts["sentNoReply"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.Retry, texts["retry"]!.GetValue<string>());
+        Assert.Equal(Feedback.Texts.Changed, texts["changed"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.Failed, texts["failed"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.PublicNotice, texts["publicNotice"]!.GetValue<string>());
         Assert.Equal(Feedback.Texts.FinePrint, texts["finePrint"]!.GetValue<string>());

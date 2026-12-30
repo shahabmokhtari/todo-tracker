@@ -329,6 +329,13 @@ class PhoneSyncTest {
         assertFalse(phone.sync.settings.joined)
         assertNull(phone.sync.settings.gistId)
         assertEquals("Work stuff", phone.sync.settings.library)
+
+        // Another token may be another account's: its gist is looked up again. The same one keeps it.
+        phone.sync.settings.gistId = "g1"
+        phone.sync.turnOn(SyncSettings.GIST, "t", "Work stuff")
+        assertEquals("g1", phone.sync.settings.gistId)
+        phone.sync.turnOn(SyncSettings.GIST, "another", "Work stuff")
+        assertNull(phone.sync.settings.gistId)
     }
 
     // ---- The GitHub sign-in ----

@@ -9,26 +9,27 @@ import AppKit
 
 /// Send feedback: one sheet in every app (the web app's too). A kind, the note, an optional email for a reply, and the
 /// fine print; Send files it as an issue through the relay. A note that couldn't go stays here to send again (with the
-/// same clientID, so it's never filed twice).
+/// same clientID while it's the same note: the relay keeps it once).
 public struct FeedbackSheet: View {
     private let client: FeedbackClient
     private let device: FeedbackDevice?
     @State private var draft: FeedbackDraft
     @State private var sending = false
     @State private var outcome: FeedbackOutcome?
+    /// The last try (Feedback.tryKey).
+    @State private var tried: String?
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
 
     public init(source: FeedbackSource = .button, client: FeedbackClient = FeedbackClient(), device: FeedbackDevice? = nil) {
         self.client = client
         self.device = device
-        // The clientID is made here, once: every retry from this sheet sends the same one.
         _draft = State(initialValue: FeedbackDraft(source: source))
     }
 
     private var length: Int { Feedback.length(draft.message) }
     private var tooLong: Bool { length > Feedback.maxMessage }
-    private var canSend: Bool { !sending && length > 0 && !tooLong && outcome != .sent }
+    private var canSend: Bool { !sending && length > 0 && !tooLong && outcome?.isSent != true }
 
     public var body: some View {
         NavigationStack {
@@ -76,8 +77,8 @@ public struct FeedbackSheet: View {
                 }
                 if let outcome {
                     Section {
-                        Label(outcome.text, systemImage: outcome == .sent ? "checkmark.circle.fill" : "exclamationmark.triangle")
-                            .foregroundStyle(outcome == .sent ? Color.green : .orange)
+                        Label(outcome.text, systemImage: outcome.isSent ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                            .foregroundStyle(outcome.isSent ? Color.green : .orange)
                             .accessibilityIdentifier("feedback-status")
                     }
                 }
@@ -90,7 +91,7 @@ public struct FeedbackSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(outcome == .sentNoReply ? "Done" : "Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(sending ? "Sending…" : "Send") { Task { await send() } }
                         .disabled(!canSend)
@@ -113,14 +114,18 @@ public struct FeedbackSheet: View {
     }
 
     private func send() async {
+        let key = Feedback.tryKey(draft)
+        draft.clientID = Feedback.clientID(draft.clientID, tried: tried, key: key)
         guard canSend, let body = Feedback.body(draft, device: device ?? .current) else { return }
         sending = true
         outcome = nil
+        tried = key
         let result = await client.send(body)
         sending = false
         outcome = result
+        if result == .changed { tried = "" }
         if result == .sent {
-            // Long enough to read the thanks.
+            // Long enough to read the thanks. (Without a reply to come, it stays until it's closed.)
             try? await Task.sleep(for: .seconds(1.5))
             dismiss()
         }

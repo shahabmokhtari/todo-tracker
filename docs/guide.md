@@ -255,6 +255,8 @@ that folder in step with your computers and other phones through a **private Git
    only to GitHub).
 3. Check **Library**: devices with the same library name sync together. Your computers use the name of their tasks
    folder, *One Thing* unless you changed it. On each computer, choose **GitHub gist** in its Sync panel.
+   If that gist is ever made public on GitHub, sync pauses and says so before sending anything more (made public in the very
+   moment of a sync, that one change can still go out; the app then says so).
 4. Tap **Turn on sync**. The first sync brings in everything your other devices have, then adds the phone's own tasks
    beside them (nothing is replaced, and tabs with the same name meet). Until everything has come in, the phone's
    tasks wait to go out.
@@ -287,12 +289,21 @@ only if you'd like a reply, and press **Send**. Every note is read.
 * **Android:** Settings › Feedback › **Send feedback…**, **⋮ › Send feedback…** on Today, or shake the phone (switch
   it off with **Shake to send feedback** in Settings; not while a sheet, a dialog or a break is on screen).
 
-No connection? The sheet keeps your note and says so; press **Send** again later (it's never filed twice). **Your
-note is public:** it becomes an issue on One Thing's GitHub repository, with the app version and your platform (iOS,
-Windows…), so leave out anything private. Your email (if you gave one), your system's version, device model, language and
-screen size are sent too but aren't posted there; your tasks are never sent. See [privacy](privacy.md). Nothing is sent
+No connection? The sheet keeps your note and says so; press **Send** again later. The same note sent again from
+that sheet is normally filed once; if you change the note or the email first, it goes as a new note, and the first one may have
+arrived too. **Your note is public:** it becomes an issue on One Thing's GitHub repository, with its kind, the app version, your
+platform (iOS, Windows…) and how you opened the sheet, so leave out anything private. Your email (if you gave one), your system's version, device model, language and
+screen size are sent too but aren't posted there (if your email couldn't be kept for a reply, the app says so); your tasks are never sent. See [privacy](privacy.md). Nothing is sent
 unless you press **Send**; on the web and desktop apps you can also turn off the **Send feedback** extra (Settings ›
 Extras).
+
+## Copy to Apple Notes (Mac)
+
+The menu bar glance has **Copy to Apple Notes**: it puts the open tasks of the group on screen in a note called
+*One Thing – <group>*, in a **One Thing** folder in Notes (titles, subtasks and due dates). Each copy **replaces everything
+in that note**: what you typed or ticked there is lost, and nothing comes back from Notes to One Thing. It goes by the title: a note
+of your own with that title in that folder is replaced too, and of several with that title only the first that Notes finds is. To keep a copy as it
+is, rename the note or move it to another folder.
 
 ## The Mac App Store version
 
@@ -300,6 +311,10 @@ It runs in Apple's App Sandbox, so it only opens folders you choose. Your tasks 
 another one in Settings › Folders on this Mac (an empty folder gets a copy of your tasks, one that has tasks is shown as
 it is), and allow iCloud Drive there to sync through it. A few things need the direct download: `ot` in Terminal, version
 history, hooks that run programs, Ask AI with an app on your Mac, and sync through OneDrive. Run one of the two at a time.
+
+If your tasks can't all be copied to the folder you picked, One Thing keeps using the one it had, and puts what it had copied
+in **_One Thing unfinished copy** in the picked folder. It never deletes those copies, because another app may have written to
+them: look, then delete the folder yourself. It isn't shown as tasks (while it's in a tasks folder that syncs, it syncs along as files).
 
 ## Teams reminders
 
@@ -471,6 +486,10 @@ nothing is deleted either way.
 When you update from an earlier version, the tasks the app kept move into the tasks folder by themselves (the old file
 stays, as `board.json.migrated`).
 
+**Reminders on iPhone, iPad and Mac** are notifications, so they need your permission, and a Focus or a muted device can keep
+one quiet. The app sets up the next 60 at a time (iOS keeps 64) and refills them while it's open. One you set on another
+device rings here only once this device has synced.
+
 ## Apple TV
 
 The Apple TV app is the one thing to do now, seen from across the room: no lists to scroll, nothing to type once it's
@@ -512,7 +531,7 @@ on too.
 The first sync brings everything in before anything of the TV goes out. Then it syncs when you open the app, a few
 seconds after a change and every minute while it's open. The token stays in the TV's Keychain; **Turn off sync**
 forgets it. If tvOS clears the TV's copy to make room, the TV simply joins again and brings everything back in: the
-tasks live on your other devices, so nothing is lost.
+tasks live on your other devices. Only a change made on the TV that hadn't synced yet would be gone.
 
 ## Android TV and Google TV
 

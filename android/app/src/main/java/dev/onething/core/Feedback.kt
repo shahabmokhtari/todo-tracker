@@ -3,6 +3,7 @@ package dev.onething.core
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -26,10 +27,12 @@ object Feedback {
     const val COUNTER_FROM = 200
 
     const val SENT_TEXT = "Thanks — we read every note."
+    const val SENT_NO_REPLY_TEXT = "Thanks — we read every note. We couldn’t keep your email, so we can’t reply."
     const val RETRY_TEXT = "Couldn’t send — check your connection and try again."
+    const val CHANGED_TEXT = "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note."
     const val FAILED_TEXT = "Couldn’t send your note: something went wrong on our side. Please try again later."
     /** Shown with the note, before Send: what becomes public. */
-    const val PUBLIC_NOTICE = "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private."
+    const val PUBLIC_NOTICE = "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private."
     const val FINE_PRINT = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub."
     const val CONTACT_HINT = "Only if you’d like a reply. It isn’t posted on GitHub."
 
@@ -48,9 +51,13 @@ object Feedback {
     /** Where the sheet was opened from: a button or menu, a shake, a web page, a QR code. */
     val SOURCES = listOf("button", "shake", "page", "qr")
 
-    enum class Outcome { SENT, RETRY, FAILED }
+    /**
+     * SENT_NO_REPLY: filed, but the email that came with it wasn't kept. CHANGED: the relay has another note with this id
+     * (an earlier try did arrive); the draft stays, for a new id.
+     */
+    enum class Outcome { SENT, SENT_NO_REPLY, RETRY, CHANGED, FAILED }
 
-    /** What the person wrote, as the sheet has it (clientID: made once per sheet and kept for retries). */
+    /** What the person wrote, as the sheet has it (the id stays while the same note is sent again: [clientId]). */
     data class Draft(val kind: Kind, val message: String, val contact: String?, val source: String, val clientId: String)
 
     /** Coarse facts about the device: no ids, no location, nothing from the tasks. */
@@ -141,31 +148,59 @@ object Feedback {
         }
     }
 
-    /** What an answer means: 2xx sent; no answer (null), 408, 429 or 5xx: try again (same clientID); else failed. */
+    /** What an answer means: 2xx sent; no answer (null), 408, 429 or 5xx: try again; 409: another note's id; else failed. */
     fun classify(status: Int?): Outcome = when {
         status == null || status == 408 || status == 429 || status in 500..599 -> Outcome.RETRY
         status in 200..299 -> Outcome.SENT
+        status == 409 -> Outcome.CHANGED
         else -> Outcome.FAILED
+    }
+
+    /**
+     * The same, with what the answer says. Sent only with the relay's "ref": a Wi-Fi's sign-in page answers 200 too. And
+     * for a note that had an email, a reply is only promised when the relay says it kept it ("contact": "kept"): an older
+     * relay takes the note and drops the email without a word.
+     */
+    fun classify(status: Int?, gaveContact: Boolean, answer: String): Outcome {
+        val outcome = classify(status)
+        if (outcome != Outcome.SENT) return outcome
+        val said = runCatching { Json.parseToJsonElement(answer) as? JsonObject }.getOrNull()
+        fun text(name: String) = (said?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (text("ref").isNullOrEmpty()) return Outcome.RETRY
+        return if (!gaveContact || text("contact") == "kept") Outcome.SENT else Outcome.SENT_NO_REPLY
     }
 
     fun text(outcome: Outcome): String = when (outcome) {
         Outcome.SENT -> SENT_TEXT
+        Outcome.SENT_NO_REPLY -> SENT_NO_REPLY_TEXT
         Outcome.RETRY -> RETRY_TEXT
+        Outcome.CHANGED -> CHANGED_TEXT
         Outcome.FAILED -> FAILED_TEXT
     }
+
+    /** What makes a note the same one when it's sent again: its kind, and the text and address as they are sent. */
+    fun tryKey(kind: String, message: String, contact: String?): String = listOf(kind, cleanMessage(message), cleanContact(contact)).joinToString("\u0000")
+
+    /**
+     * The id to send with. The relay keeps one note per id, so the same note sent again keeps its id; once it was edited
+     * after a try ([tried]: that try's key, "" when its id can't be used again) it's another note, with a new one.
+     */
+    fun clientId(id: String, tried: String?, key: String): String = if (tried == null || tried == key) id else java.util.UUID.randomUUID().toString()
 
     /** Debug builds only log the note, unless asked to send for real; release builds always send. */
     fun sendsForReal(debugBuild: Boolean, sendFlag: Boolean): Boolean = !debugBuild || sendFlag
 }
 
-/** Posts one body to the relay; returns the HTTP status, or throws IOException when there is no answer (offline). */
+/** Posts one body to the relay; returns its answer, or throws IOException when there is no answer (offline). */
 fun interface FeedbackTransport {
-    fun post(url: String, headers: Map<String, String>, body: String): Int
+    class Answer(val status: Int, val text: String = "")
+
+    fun post(url: String, headers: Map<String, String>, body: String): Answer
 }
 
 /** Plain HTTPS to the relay. */
 object HttpsFeedbackTransport : FeedbackTransport {
-    override fun post(url: String, headers: Map<String, String>, body: String): Int {
+    override fun post(url: String, headers: Map<String, String>, body: String): FeedbackTransport.Answer {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 10_000
@@ -177,8 +212,8 @@ object HttpsFeedbackTransport : FeedbackTransport {
             for ((name, value) in headers) connection.setRequestProperty(name, value)
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
-            runCatching { (if (status >= 400) connection.errorStream else connection.inputStream)?.use { it.readBytes() } }
-            return status
+            val answer = runCatching { (if (status >= 400) connection.errorStream else connection.inputStream)?.use { String(it.readBytes(), Charsets.UTF_8) } }.getOrNull()
+            return FeedbackTransport.Answer(status, answer.orEmpty())
         } finally {
             connection.disconnect()
         }
@@ -202,11 +237,11 @@ class FeedbackClient(
             return Feedback.Outcome.SENT
         }
         val headers = linkedMapOf("Authorization" to "Bearer ${Feedback.PUBLIC_KEY}", "Content-Type" to "application/json")
-        val status = try {
+        val answer = try {
             transport.post(url, headers, body.toString())
         } catch (_: IOException) {
             null
         }
-        return Feedback.classify(status)
+        return Feedback.classify(answer?.status, Feedback.cleanContact(draft.contact).isNotEmpty(), answer?.text.orEmpty())
     }
 }

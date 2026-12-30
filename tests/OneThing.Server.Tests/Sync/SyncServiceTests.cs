@@ -95,6 +95,31 @@ public sealed class CloudDetectionTests
         }
     }
 
+    [Fact]
+    public void Leaving_a_gist_forgets_which_one_it_was_and_only_for_that_library()
+    {
+        var dir = Directory.CreateTempSubdirectory("onething-gist").FullName;
+        try
+        {
+            var gist = new GistSyncProvider(new OneThingServerOptions { DataDirectory = dir }) { FindToken = () => null };
+            gist.Leave("OneThing");
+            Assert.False(Directory.Exists(Path.Combine(dir, "sync")));
+
+            var gists = Directory.CreateDirectory(Path.Combine(dir, "sync", "gists")).FullName;
+            string FileOf(string library) => Path.Combine(gists, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(library)))[..16] + ".json");
+            File.WriteAllText(FileOf("OneThing"), """{"id":"g1"}""");
+            File.WriteAllText(FileOf("Work"), """{"id":"g2"}""");
+            gist.Leave("OneThing");
+
+            Assert.DoesNotContain("g1", File.ReadAllText(FileOf("OneThing")), StringComparison.Ordinal);
+            Assert.Contains("g2", File.ReadAllText(FileOf("Work")), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     private static async Task<bool> Eventually(Func<bool> condition)
     {
         for (var i = 0; i < 100 && !condition(); i++)
@@ -265,6 +290,7 @@ public sealed class SyncApiTests : IAsyncLifetime
         await Sync(_desktop);
 
         Assert.DoesNotContain("Work only", await Titles(_desktop));
+        Assert.Null((await View(_desktop))["problem"]);
         Assert.Equal("Side project", (await View(_desktop))["library"]!.GetValue<string>());
 
         (await desktop.PutAsJsonAsync(new Uri("/api/plugins/sync/library", UriKind.Relative), new { library = "vault" }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();

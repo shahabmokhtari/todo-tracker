@@ -6,6 +6,12 @@ namespace OneThing.Server.Plugins.Sync;
 public sealed record SyncAvailability(bool Available, string Detail);
 
 /// <summary>
+/// Exactly where this computer's tasks were put, to take them out later whatever is chosen or signed in by then.
+/// <paramref name="Id"/> and <paramref name="Account"/>: the gist and whose it is (null where the library says it all).
+/// </summary>
+public sealed record SyncSpot(string Library, string? Id = null, string? Account = null);
+
+/// <summary>
 /// A place devices meet to sync (OneDrive, iCloud Drive, a GitHub gist, ...). Each is a plugin; the sync feature uses
 /// the first available one in <see cref="Order"/> unless the person picked one.
 /// <para>
@@ -34,6 +40,21 @@ public interface ISyncProvider
 
     /// <summary>The place for one library (a named set of tasks: separate tasks folders sync separately).</summary>
     ISyncRemote CreateRemote(string vaultRoot, string library);
+
+    /// <summary>Where this computer's tasks are now for a library; null: nowhere this knows of.</summary>
+    SyncSpot? Spot(string library) => new(library);
+
+    /// <summary>That spot, and no other that looks like it.</summary>
+    ISyncRemote RemoteAt(string vaultRoot, SyncSpot spot)
+    {
+        ArgumentNullException.ThrowIfNull(spot);
+        return CreateRemote(vaultRoot, spot.Library);
+    }
+
+    /// <summary>The person stopped using this place: what it remembered about where that was is forgotten (nothing there changes).</summary>
+    void Leave(string library)
+    {
+    }
 }
 
 /// <summary>A cloud drive folder on this computer.</summary>

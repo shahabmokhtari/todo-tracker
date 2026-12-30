@@ -45,7 +45,12 @@ public sealed class FolderRemote(string root) : ISyncRemote, ISyncPeek, ISyncVer
             throw new ArgumentException("Not a device id.", nameof(device));
         }
 
-        File.Delete(Path.Combine(Devices, device + ".json"));
+        // Nothing was ever put there: nothing to take out.
+        if (Directory.Exists(Devices))
+        {
+            File.Delete(Path.Combine(Devices, device + ".json"));
+        }
+
         return Task.CompletedTask;
     }
 

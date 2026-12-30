@@ -90,8 +90,8 @@ isn't shown twice). Otherwise a new session starts and is given the earlier mess
 
 **Send feedback** opens one sheet: pick **Bug**, **Idea** or **Other**, write a note (up to 2000 characters; a counter
 shows near the end), add an email only if you'd like a reply, and **Send**. It says *Thanks — we read every note.*
-and closes. Without a connection it keeps what you wrote and says so: **Send** again sends the same note (it's never
-filed twice).
+and closes. Without a connection it keeps what you wrote and says so: **Send** again sends the same note, which
+is normally filed once. Changed first, it's another note (with an id of its own), and the first may have arrived too.
 
 * **Where:** Settings › Feedback and the command palette (Ctrl K) in the web app; **⋯ › Send feedback…** in the
   Windows sidebar and **Send feedback…** in the tray menu (Windows and Linux), which open the web app's sheet; the
@@ -104,7 +104,8 @@ filed twice).
   Never anything from your tasks, and no ids. It goes to the issues relay at `issues.awesomehq.app` (with the app's
   public key, which can only open issues; there's no GitHub token in any app), which files the note as an issue on the
   public GitHub repository, with the platform, the app version and how the sheet was opened. The email, system version, device
-  model, language and screen size are never posted there. See [privacy](privacy.md).
+  model, language and screen size are never posted there: the relay keeps them apart, so we can reply. If it couldn't
+  keep your email, the app says so after you send. See [privacy](privacy.md).
 * **How:** the web app never calls the relay itself: it posts to `POST /api/plugins/feedback` and One Thing on this
   computer adds the facts and sends it. Only the person at this computer can (the app's own session; an agent or a
   script with the API token gets 403). The title names the system the server runs on (Windows, macOS or Linux),

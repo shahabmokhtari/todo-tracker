@@ -1200,11 +1200,12 @@ public final class VaultStore {
         return result
     }
 
-    /// Files in the vault's folders (never root-level files, hidden ones, or links that lead elsewhere).
+    /// Files in the vault's folders (never root-level files, hidden ones, links that lead elsewhere, or what's in an unfinished copy, wherever it was moved).
     private func syncableFiles() -> [String] {
         var result: [String] = []
         var pending: [String] = plainEntries("").filter { isPlainDirectory($0) }
         while let dir = pending.popLast() {
+            if fm.fileExists(atPath: full(dir + "/" + VaultFiles.unfinishedCopyMark)) { continue }
             for name in plainEntries(dir) {
                 if isPlainDirectory(name) {
                     pending.append(name)

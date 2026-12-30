@@ -63,20 +63,50 @@ public sealed class GistSyncProvider(OneThingServerOptions options) : ISyncProvi
     public ISyncRemote CreateRemote(string vaultRoot, string library) =>
         new GistRemote(
             Client,
-            async ct => await TokenLookup().WaitAsync(ct).ConfigureAwait(false) ?? throw new InvalidOperationException("Sign in to GitHub first (gh auth login)."),
+            TokenAsync,
             () => LoadId(library),
-            id =>
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(IdPath(library))!);
-                File.WriteAllText(IdPath(library), new JsonObject { ["id"] = id }.ToJsonString());
-            },
-            library);
+            id => SaveId(library, id),
+            library,
+            account => SaveId(library, LoadId(library) ?? string.Empty, account));
 
-    private string? LoadId(string library)
+    public SyncSpot? Spot(string library) => LoadId(library) is { Length: > 0 } id ? new SyncSpot(library, id, Load(library, "account")) : null;
+
+    public ISyncRemote RemoteAt(string vaultRoot, SyncSpot spot)
+    {
+        ArgumentNullException.ThrowIfNull(spot);
+        return GistRemote.At(Client, TokenAsync, spot.Id ?? throw new InvalidOperationException("One Thing doesn't know which gist it was."), spot.Account, spot.Library);
+    }
+
+    private async Task<string> TokenAsync(CancellationToken cancellationToken) =>
+        await TokenLookup().WaitAsync(cancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("Sign in to GitHub first (gh auth login).");
+
+    /// <summary>Turned on again, the gist is looked up in the account signed in then.</summary>
+    public void Leave(string library)
+    {
+        if (LoadId(library) is { Length: > 0 })
+        {
+            SaveId(library, string.Empty);
+        }
+    }
+
+    private void SaveId(string library, string id, string? account = null)
+    {
+        if (account is not null && Load(library, "account") == account)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(IdPath(library))!);
+        File.WriteAllText(IdPath(library), (account is null ? new JsonObject { ["id"] = id } : new JsonObject { ["id"] = id, ["account"] = account }).ToJsonString());
+    }
+
+    private string? LoadId(string library) => Load(library, "id");
+
+    private string? Load(string library, string name)
     {
         try
         {
-            return File.Exists(IdPath(library)) ? JsonNode.Parse(File.ReadAllText(IdPath(library)))?["id"]?.GetValue<string>() : null;
+            return File.Exists(IdPath(library)) ? JsonNode.Parse(File.ReadAllText(IdPath(library)))?[name]?.GetValue<string>() : null;
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or InvalidOperationException)
         {

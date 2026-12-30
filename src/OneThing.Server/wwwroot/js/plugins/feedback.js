@@ -10,9 +10,11 @@ export const KINDS = [['bug', 'Bug'], ['idea', 'Idea'], ['other', 'Other']];
 
 export const TEXTS = {
   sent: 'Thanks — we read every note.',
+  sentNoReply: 'Thanks — we read every note. We couldn’t keep your email, so we can’t reply.',
   retry: 'Couldn’t send — check your connection and try again.',
+  changed: 'Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note.',
   failed: 'Couldn’t send your note: something went wrong on our side. Please try again later.',
-  publicNotice: 'Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private.',
+  publicNotice: 'Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private.',
   finePrint: 'We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.',
   contactHint: 'Only if you’d like a reply. It isn’t posted on GitHub.',
 };
@@ -29,6 +31,12 @@ export function cleanMessage(text, max = MAX_MESSAGE) {
   return [...kept].slice(0, max).join('').trim();
 }
 
+/** The reply address as it will be sent: every control character removed, trimmed, cut to `max` code points. */
+export function cleanContact(text, max = 200) {
+  const kept = String(text ?? '').replace(/[\p{Cc}]/gu, '').trim();
+  return [...kept].slice(0, max).join('').trim();
+}
+
 /** How many characters (code points: an emoji is one) the note has as it will be sent. */
 export const messageLength = (text) => [...cleanMessage(text, Infinity)].length;
 
@@ -39,11 +47,28 @@ export function counterText(text) {
   return left >= 0 ? `${left} left` : `${-left} too many`;
 }
 
-/** What an answer means: 2xx sent; no answer (offline), 408, 429 or 5xx try again; anything else failed. */
+/** What an answer means: 2xx sent; no answer (offline), 408, 429 or 5xx try again; 409 another note's id; anything else failed. */
 export function classify(status) {
   if (status == null || status === 408 || status === 429 || (status >= 500 && status <= 599)) return 'retry';
   if (status >= 200 && status <= 299) return 'sent';
+  if (status === 409) return 'changed';
   return 'failed';
+}
+
+/**
+ * What One Thing's own answer to a note means. Sent only when it names the note (its reference): an empty answer, or a page
+ * from something else, isn't One Thing saying so, and the same note can go again. A reply is only promised to an address
+ * that it says was kept.
+ */
+export function outcomeOf(answer, contact) {
+  if (typeof answer?.ref !== 'string' || !answer.ref) return 'retry';
+  return cleanContact(contact) && answer.noReply !== false ? 'sentNoReply' : 'sent';
+}
+
+/** What a failed request means. A success that couldn't be read is no sign that the note was taken. */
+export function outcomeOfError(err) {
+  const outcome = classify(err?.status ?? null);
+  return outcome === 'sent' ? 'retry' : outcome;
 }
 
 /** How the sheet was opened, from a link (?feedback=shake …); a plain link is the button. */
@@ -51,11 +76,20 @@ export const sourceOf = (value) => (SOURCES.includes(value) ? value : 'button');
 
 const newClientId = () => crypto.randomUUID();
 
+/** What makes a note the same one when it's sent again: its kind, and the text and address as they are sent. */
+export const tryKey = (kind, message, contact) => JSON.stringify([kind, cleanMessage(message), cleanContact(contact)]);
+
+/**
+ * The id to send with. The relay keeps one note per id, so the same note sent again keeps its id; once it was edited
+ * after a try (`tried`: that try's key, '' when its id can't be used again) it's another note, with a new one.
+ */
+export const clientIdFor = (id, tried, key) => (tried == null || tried === key ? id : newClientId());
+
 /** The feedback sheet, in the side panel. */
 export async function openFeedback(host, source = 'button') {
   const { h } = host;
-  // One id for this sheet: sending again after "try again" can't file the note twice.
-  const clientID = newClientId();
+  let clientID = newClientId();
+  let tried = null;
   let kind = 'bug';
   let sending = false;
 
@@ -95,20 +129,25 @@ export async function openFeedback(host, source = 'button') {
     update();
     status.textContent = 'Sending…';
     status.classList.remove('error');
+    const key = tryKey(kind, message.value, contact.value);
+    clientID = clientIdFor(clientID, tried, key);
+    tried = key;
+    const address = contact.value;
     let outcome;
     try {
-      await host.post('/api/plugins/feedback', {
-        kind, message: message.value, contact: contact.value, clientID, source,
+      const answer = await host.post('/api/plugins/feedback', {
+        kind, message: message.value, contact: address, clientID, source,
         language: navigator.language || null, screen: `${window.screen.width}x${window.screen.height}`,
       });
-      outcome = 'sent';
+      outcome = outcomeOf(answer, address);
     } catch (err) {
       // No status: One Thing on this computer didn't answer (it's restarting or closed).
-      outcome = classify(err?.status ?? null);
+      outcome = outcomeOfError(err);
     }
     sending = false;
-    if (outcome === 'sent') {
-      host.toast(TEXTS.sent);
+    if (outcome === 'changed') tried = '';
+    if (outcome === 'sent' || outcome === 'sentNoReply') {
+      host.toast(TEXTS[outcome]);
       host.closePanel();
       return;
     }

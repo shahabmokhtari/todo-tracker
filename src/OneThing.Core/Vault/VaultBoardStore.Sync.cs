@@ -334,7 +334,7 @@ public sealed partial class VaultBoardStore
         }) { Held = held };
     }
 
-    /// <summary>Files in the vault's folders (never root-level files like AGENTS.md, hidden ones, or links that lead elsewhere).</summary>
+    /// <summary>Files in the vault's folders (never root-level files like AGENTS.md, hidden ones, links that lead elsewhere, or what's in an unfinished copy, wherever it was moved).</summary>
     private IEnumerable<string> SyncableFiles()
     {
         static bool Plain(FileSystemInfo i) => !i.Name.StartsWith('.') && !i.Attributes.HasFlag(FileAttributes.ReparsePoint);
@@ -342,6 +342,11 @@ public sealed partial class VaultBoardStore
         while (pending.Count > 0)
         {
             var dir = pending.Pop();
+            if (File.Exists(Path.Combine(dir.FullName, VaultFiles.UnfinishedCopyMark)))
+            {
+                continue;
+            }
+
             foreach (var file in dir.EnumerateFiles().Where(Plain))
             {
                 var rel = VaultFiles.Relative(_root, file.FullName);

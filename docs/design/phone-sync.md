@@ -255,8 +255,14 @@ device next time (the engine already does this for missing contents). The versio
 file names and content hashes, as in C#. Old unused blobs are collected only when older than 7 days (a device may be
 between writing contents and its list); refresh the time of blobs still in use (> 1 day old).
 
-**A gist** (`GistRemote` port): `GET /gists?per_page=100` (up to 5 pages) to find the oldest gist described
-`One Thing sync: <library>` (case-insensitive) that has `onething-sync.md`; `If-None-Match` with the ETag
+**A gist** (`GistRemote` port): `GET /gists?per_page=100` (up to 30 pages, all GitHub lists) to find the oldest gist described
+`One Thing sync: <library>` (case-insensitive) that has `onething-sync.md`. It must say `"public": false`: a public
+one, or one that doesn't say, pauses sync with an explanation (nothing is sent and no other gist is made), and that is
+asked again right before every write, and looked at once more in the answer to the write (GitHub has no conditional write, so
+a gist made public in between can get that one write: sync pauses and says what happened). The remembered gist has to be in the account's list and private: if it's gone,
+sync pauses and never moves to another gist of the same name by itself; turning sync off forgets which gist it was, so
+turning it on looks again. Turning sync off on a phone never writes: its `device-<id>.json` stays in the gist, and the
+others stop merging it after 180 days or when they forget that phone (a computer does take its own out, from exactly the gist it used: `SyncSpot`). `If-None-Match` with the ETag
 (304 = nothing new); files over the API's inline size come back `truncated` with a `raw_url` (fetch it, sending the
 token only to `api.github.com` and `gist.githubusercontent.com`, over https; redirects are followed by hand, at most
 5, https only, the host checked again at each hop before the token goes along); publish = `PATCH` of `device-<id>.json` only (or `POST`

@@ -99,9 +99,11 @@ public sealed class SyncEngine : IDisposable
 
     /// <summary>
     /// This device stops writing to the place: its snapshot there goes (between syncs, so a sync already running can't
-    /// put it back), and from now on the place is used as <paramref name="mode"/>.
+    /// put it back), and from now on the place is used as <paramref name="mode"/>. <paramref name="from"/>: where the snapshot
+    /// is, when that isn't where the place is now; asked once no sync is running (one may just have made the place), and null
+    /// when there is nothing to take out.
     /// </summary>
-    public async Task RetireAsync(SyncMode mode, CancellationToken cancellationToken = default)
+    public async Task RetireAsync(SyncMode mode, Func<ISyncRemote?>? from = null, CancellationToken cancellationToken = default)
     {
         Mode = mode;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -109,7 +111,12 @@ public sealed class SyncEngine : IDisposable
         {
             Mode = mode;
             using var crossProcess = await VaultFiles.AcquireLockAsync(_lockPath, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
-            await _remote.ForgetAsync(_state.DeviceId, cancellationToken).ConfigureAwait(false);
+            if ((from is null ? _remote : from()) is not { } remote)
+            {
+                return;
+            }
+
+            await remote.ForgetAsync(_state.DeviceId, cancellationToken).ConfigureAwait(false);
             _state.Published = null;
             _state.SeenVersion = null;
         }
