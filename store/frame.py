@@ -19,6 +19,8 @@ CAP = {
     'M5-reports': 'See where your time went', 'M6-today-dark': 'Calm in the dark, too',
     'T1-now': 'One thing, from across the room', 'T2-board': 'The whole board at a glance',
     'T3-done': 'See what you got done',
+    'V1-now': 'One thing, from across the room', 'V2-focus': 'Focus, with the timer in sight',
+    'V3-board': 'The whole board at a glance', 'V4-done': 'See what you got done',
 }
 STOPS = [(0x4f, 0x46, 0xe5), (0x7c, 0x3a, 0xed), (0xdb, 0x27, 0x77)]
 
