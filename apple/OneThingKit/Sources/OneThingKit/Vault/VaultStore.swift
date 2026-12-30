@@ -699,6 +699,7 @@ public final class VaultStore {
     }
 
     private func writeTaskFile(_ rel: String, _ text: String, _ undo: inout [() throws -> Void]) throws {
+        try ensureNotInUnfinishedCopy(rel)
         let path = full(rel)
         let previous = try readData(path)
         try VaultFiles.writeAtomic(path, text, exclusive: previous == nil)
@@ -708,6 +709,7 @@ public final class VaultStore {
     }
 
     private func moveTaskFile(_ from: String, _ to: String, _ undo: inout [() throws -> Void]) throws {
+        try ensureNotInUnfinishedCopy(to)
         let source = full(from), target = full(to)
         try VaultFiles.makeDirectories((target as NSString).deletingLastPathComponent)
         if fm.fileExists(atPath: source) {
@@ -1188,6 +1190,7 @@ public final class VaultStore {
         var result: [String] = []
         var pending: [String] = plainEntries("").filter { isPlainDirectory($0) }
         while let dir = pending.popLast() {
+            if isUnfinishedCopy(dir) { continue }
             for name in (try? fm.contentsOfDirectory(atPath: full(dir))) ?? [] {
                 let rel = dir + "/" + name
                 if name.oStarts(".") && name.oEnds(".icloud") && name.u16 > 8 {
@@ -1200,11 +1203,12 @@ public final class VaultStore {
         return result
     }
 
-    /// Files in the vault's folders (never root-level files, hidden ones, or links that lead elsewhere).
+    /// Files in the vault's folders (never root-level files, hidden ones, links that lead elsewhere, or what's in an unfinished copy, wherever it was moved).
     private func syncableFiles() -> [String] {
         var result: [String] = []
         var pending: [String] = plainEntries("").filter { isPlainDirectory($0) }
         while let dir = pending.popLast() {
+            if isUnfinishedCopy(dir) { continue }
             for name in plainEntries(dir) {
                 if isPlainDirectory(name) {
                     pending.append(name)
@@ -1339,6 +1343,7 @@ public final class VaultStore {
 
     /// Writing through a link could reach outside the vault: refused.
     private func ensureInsideVault(_ rel: String) throws {
+        try ensureNotInUnfinishedCopy(rel)
         var parts = rel.oSplit("/")
         while !parts.isEmpty {
             let path = full(parts.joined(separator: "/"))
@@ -1379,8 +1384,30 @@ public final class VaultStore {
 
     private static func isGroupFolder(_ name: String) -> Bool { !name.isEmpty && !name.oStarts(".") && !name.oStarts("_") }
 
+    private func isUnfinishedCopy(_ folder: String) -> Bool { fm.fileExists(atPath: full(folder + "/" + VaultFiles.unfinishedCopyMark)) }
+
+    /// What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted).
+    private func ensureNotInUnfinishedCopy(_ rel: String) throws {
+        if let folder = unfinishedCopyAround(rel) {
+            throw SyncDataError("\"\(folder)\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Use another folder, or delete the hidden file .onething-unfinished-copy in it if the folder is yours.")
+        }
+    }
+
+    private func unfinishedCopyAround(_ rel: String) -> String? {
+        var parts = rel.oSplit("/").dropLast()
+        while !parts.isEmpty {
+            let folder = parts.joined(separator: "/")
+            if isUnfinishedCopy(folder) { return folder }
+            parts = parts.dropLast()
+        }
+        return nil
+    }
+
+    /// The unfinished copy a file is in, when the file is there: not listed any more, but not deleted either.
+    func hiddenInUnfinishedCopy(_ rel: String) -> String? { isPresent(rel) ? unfinishedCopyAround(rel) : nil }
+
     private func topFolders() -> [String] {
-        ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter { Self.isGroupFolder($0) && dirExists(full($0)) }
+        ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter { Self.isGroupFolder($0) && dirExists(full($0)) && !isUnfinishedCopy($0) }
     }
 
     private func enumerateTaskFiles() -> [String] { topFolders().flatMap { enumerateTaskFiles(in: $0) } }
@@ -1399,6 +1426,7 @@ public final class VaultStore {
             if dirExists(full(folder)) { unreadable.append(folder) }
             return []
         }
+        if names.contains(VaultFiles.unfinishedCopyMark) { return [] }
         var files: [String] = []
         var dirs: [String] = []
         for name in names {

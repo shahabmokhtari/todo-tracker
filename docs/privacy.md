@@ -8,8 +8,16 @@ send a note, to our feedback relay. The same words are on the website at
 ## Your tasks
 
 Your tasks, notes and pictures stay in your tasks folder and in the app's data folder on your computer or phone.
-Nothing from them is sent to us, ever. Sync, connectors and AI apps only see what you connect them to, and only when
-you switch them on.
+Nothing from them is sent to us, unless you type it into a feedback note yourself. Sync, connectors and AI apps only see
+what you connect them to. On a computer, sync is on by itself when OneDrive or iCloud Drive is there (it uses your own
+account); everything else, and sync on a phone or a TV, is off until you switch it on.
+
+Sync through GitHub uses a gist that GitHub calls *secret*: it isn't listed or searchable, but anyone who has its link can open it,
+and it isn't encrypted there. One Thing asks GitHub right before each write and stops when it says the gist is public; one made public in
+that very moment can still get that write, and One Thing then says so. Turning that sync off on a computer takes that computer's
+tasks out of the gist. If the gist can't be reached then, One Thing says so and tries again while it runs; what it can't reach stays
+there. On a phone or a TV, turning it off only forgets the token. GitHub keeps a gist's earlier versions until you delete the gist,
+so to be sure that nothing is left there, delete it on GitHub.
 
 ## Send feedback
 
@@ -21,8 +29,9 @@ What's sent:
 * **Your note** and the kind you picked (Bug, Idea or Other).
 * **Your email, only if you type one**, so we can reply.
 * **Coarse facts about the app**: the platform (iOS, iPadOS, Android, macOS, Windows, Linux), the app version, the
-  system version, the device model (for example `iPhone17,1` or `Pixel 9`; on a computer, the processor type such as
-  `arm64`), your language, the screen size, and how you opened the sheet: `button` (a button or a menu), `shake` (a
+  system version, the device model (for example `iPhone17,1` or `Pixel 9`; in the Mac app, the Mac's model such as
+  `Mac15,3`; elsewhere on a computer, the processor type such as `arm64`), your language, the screen size (not from the
+  Mac app's own sheet), and how you opened the sheet: `button` (a button or a menu), `shake` (a
   shake on a phone), `page` (a link on a web page) or `qr` (a QR code).
 
 What's never sent: your tasks or anything in them, your name, any user, install or advertising id, your IP address as
@@ -30,12 +39,19 @@ data, your location, screenshots or logs.
 
 Where it goes: the note goes to `issues.awesomehq.app`, a small relay that files it as an issue on One Thing's GitHub
 repository ([shahabmokhtari/todo-tracker](https://github.com/shahabmokhtari/todo-tracker/issues)). **That repository
-is public: anyone can read your note there, with its kind, the platform, the app version and how you opened the sheet.**
-The sheet says so before you send. Leave out anything private. Your email, system version, device model, language and
-screen size are not posted: they go to the relay in a separate, private part. The relay keeps your IP address only in memory, to limit how many notes can be
-sent a minute, and deletes its own copy of the note 30 days after filing it (90 days if it couldn't be filed); the
-issue stays on GitHub until it's deleted there. The web app and the Windows and Linux apps send the note through One Thing on your
-computer; the phone and Mac apps send it themselves. None of them use a GitHub account or token.
+is public: anyone can read your note there, with its kind, the platform, the app version and how you opened the
+sheet, and a reference number.** The issue's title has your note's first line in it. The sheet says that it's public before you
+send. Leave out anything private: what you write in the note itself is posted as you wrote it, an email address or a name
+included.
+
+Your email, system version, device model, language and screen size are not posted. They go to the relay in a separate,
+private part that is never put in the issue. If the relay didn't keep your email, the app says after you send that we
+can't reply.
+
+The relay keeps your IP address only in memory, to limit how many notes can be sent a minute. It deletes its own copy of the
+note, with anything private it kept, 30 days after filing it (90 days if it couldn't be filed); backups of its database
+that our hosting provider keeps can hold them for a limited time after that. The issue stays on GitHub until it's deleted there. The web app and the Windows and Linux apps send the note through One Thing on your computer;
+the phone and Mac apps send it themselves. None of them use a GitHub account or token.
 
 What it's used for: support (reading your note and, if you gave an email, replying) and making the app work better.
 It's not used for tracking or advertising. The note isn't tied to an account or an id; if you type your email, it's

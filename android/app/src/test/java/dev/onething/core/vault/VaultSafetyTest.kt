@@ -37,6 +37,54 @@ class VaultSafetyTest {
         dir.deleteRecursively()
     }
 
+    /** The Mac app's folder move leaves these: the mark says so, not the name. */
+    @Test
+    fun anUnfinishedCopyNeverSyncsWhereverItIsButAFolderWithOnlyItsNameDoes() {
+        val store = open()
+        for (copy in listOf("_One Thing unfinished copy", "_Notes/moved here")) {
+            File(root, "$copy/Work").mkdirs()
+            File(root, "$copy/${VaultFiles.UNFINISHED_COPY_MARK}").writeText("")
+            File(root, "$copy/AGENTS.md").writeText("private")
+            File(root, "$copy/Work/Old.md").writeText("private")
+        }
+        File(root, "_One Thing unfinished copy 2").mkdirs()
+        File(root, "_One Thing unfinished copy 2/Mine.md").writeText("mine")
+        val paths = store.readSync().entries.values.map { it.path }
+        assertFalse(paths.any { it.endsWith("AGENTS.md") || it.endsWith("Old.md") })
+        assertTrue("_One Thing unfinished copy 2/Mine.md" in paths)
+    }
+
+    @Test
+    fun tasksInAnUnfinishedCopyMovedAmongTheTasksAreLeftAlone() {
+        for (moved in listOf("Work/Recovered", "Recovered")) {
+            root.deleteRecursively()
+            val store = open()
+            store.update { it.addTask(NewTask("Plan", groupId = it.groups[0].id), Actor.USER, now) }
+            File(root, "Work/Plan.html").writeText("<p>rich</p>")
+            File(root, "$moved/Work").mkdirs()
+            for (name in listOf("Plan.md", "Plan.html")) File(root, "Work/$name").copyTo(File(root, "$moved/Work/$name"))
+            File(root, "$moved/Work/Only here.md").writeText("# Only here\n")
+            File(root, "$moved/${VaultFiles.UNFINISHED_COPY_MARK}").writeText("")
+            File(root, "Work/Recovered 2").mkdirs()
+            File(root, "Work/Recovered 2/Mine.md").writeText("# Mine\n")
+
+            val again = open()
+            assertEquals(listOf("Mine", "Plan"), again.read { b -> b.items.map { it.title }.sorted() })
+            assertFalse(again.read { b -> b.groups.any { it.name == "Recovered" } })
+            val paths = again.readSync().entries.values.map { it.path }
+            assertFalse(paths.any { it.startsWith("$moved/") })
+            assertTrue(paths.containsAll(listOf("Work/Plan.md", "Work/Plan.html", "Work/Recovered 2/Mine.md")))
+            try {
+                again.applySync(listOf(SyncOp(SyncOpKind.WRITE, "$moved/New.md", null, content = "# New\n".toByteArray())))
+                fail("written into an unfinished copy")
+            } catch (e: IOException) {
+                assertTrue(e.message!!.contains("copy that didn't finish"))
+            }
+            assertFalse(File(root, "$moved/New.md").exists())
+            assertTrue(File(root, "$moved/Work/Only here.md").exists())
+        }
+    }
+
     @Test
     fun aTaskLastEditedLongAgoStaysInTheTrashFor30DaysAfterItWasDeleted() {
         val store = open()

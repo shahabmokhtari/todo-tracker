@@ -158,8 +158,8 @@ struct MenuBarGlance: View {
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             HStack {
-                Image(systemName: model.usesServer ? "arrow.triangle.2.circlepath.icloud" : "laptopcomputer")
-                Text(model.usesServer ? "In your tasks folder, synced with your other computers" : "On this Mac only")
+                Image(systemName: model.usesServer ? "folder" : "laptopcomputer")
+                Text(model.usesServer ? "In your tasks folder" : "On this Mac only")
             }
             .font(.caption).foregroundStyle(.secondary)
             if model.usesServer {
@@ -183,7 +183,7 @@ struct MenuBarGlance: View {
                     }
                 }
                 .disabled(exporting)
-                .help("Puts this group's tasks in a note in the \"\(AppleNotesExport.folder)\" folder (updated each time)")
+                .help("Puts this group's tasks in a note in the \"\(AppleNotesExport.folder)\" folder. Each copy replaces everything in that note.")
                 if let exported { Text(exported).font(.caption).foregroundStyle(.secondary) }
             }
         }

@@ -180,6 +180,12 @@ public actor SyncEngine {
         }
 
         var local = try store.readSync()
+        for gone in state.publishedEntries where local.entries[OrdinalString(gone.key)] == nil {
+            // Left out, they would look deleted, and the other devices would trash their copies.
+            if let folder = store.hiddenInUnfinishedCopy(gone.path) {
+                throw SyncDataError("\"\(folder)\" has the hidden file .onething-unfinished-copy in it, so One Thing leaves that folder alone and can't see the tasks you had there. Sync waits, so your other devices keep them. Delete that hidden file if the folder is yours, or move its files into another tab's folder.")
+            }
+        }
         let remoteSnapshot = try await remote.read(self: state.deviceId, knownVersion: state.remoteVersion)
         let heartbeatDue = state.publishedAt.map { now.seconds(since: $0) > Double(SyncLimits.heartbeatSeconds) } ?? true
         if remoteSnapshot == nil && Self.fingerprint(local) == state.published && !heartbeatDue {

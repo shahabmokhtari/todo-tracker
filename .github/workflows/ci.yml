@@ -197,6 +197,8 @@ jobs:
           node-version: 22
       - name: Validate the Claude Desktop extension manifest
         run: npx --yes @anthropic-ai/mcpb@2.1.2 validate integrations/claude-desktop/manifest.json
+      - name: What the Mac App Store check lets through
+        run: python3 -m unittest discover -s build -p '*_test.py'
       - name: Validate plugin and marketplace JSON
         run: |
           for f in .claude-plugin/marketplace.json .github/plugin/marketplace.json integrations/agent-plugin/.claude-plugin/plugin.json integrations/agent-plugin/.mcp.json integrations/vscode/mcp.json; do

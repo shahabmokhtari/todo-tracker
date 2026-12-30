@@ -19,10 +19,12 @@ public enum Feedback {
 
     // What the sheet says (the same words in every app).
     public static let sentText = "Thanks — we read every note."
+    public static let sentNoReplyText = "Thanks — we read every note. We couldn’t keep your email, so we can’t reply."
     public static let retryText = "Couldn’t send — check your connection and try again."
+    public static let changedText = "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note."
     public static let failedText = "Couldn’t send your note: something went wrong on our side. Please try again later."
     /// Shown with the note, before Send: what becomes public.
-    public static let publicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private."
+    public static let publicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private."
     public static let finePrint = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub."
     public static let contactHint = "Only if you’d like a reply. It isn’t posted on GitHub."
 
@@ -85,12 +87,36 @@ public enum Feedback {
         return trim(text(full.unicodeScalars.prefix(maxTitle - 1))) + "…"
     }
 
-    /// What an answer means: 2xx sent; no answer, 408, 429 or 5xx try again (same clientID); anything else failed.
+    /// What an answer means: 2xx sent; no answer, 408, 429 or 5xx try again; 409 another note's id; anything
+    /// else failed.
     public static func classify(status: Int?) -> FeedbackOutcome {
         guard let status else { return .retry }
         if (200..<300).contains(status) { return .sent }
         if status == 408 || status == 429 || (500..<600).contains(status) { return .retry }
+        if status == 409 { return .changed }
         return .failed
+    }
+
+    /// The same, with what the answer says. Sent only with the relay's `ref`: a Wi-Fi's sign-in page answers 200 too. And
+    /// for a note that had an email, a reply is only promised when the relay says it kept it (`"contact": "kept"`): an
+    /// older relay takes the note and drops the email without a word.
+    public static func classify(status: Int?, gaveContact: Bool, answer: Data) -> FeedbackOutcome {
+        let outcome = classify(status: status)
+        guard outcome == .sent else { return outcome }
+        let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
+        guard let ref = said?["ref"] as? String, !ref.isEmpty else { return .retry }
+        return !gaveContact || said?["contact"] as? String == "kept" ? .sent : .sentNoReply
+    }
+
+    /// What makes a note the same one when it's sent again: its kind, and the text and address as they are sent.
+    public static func tryKey(_ draft: FeedbackDraft) -> String {
+        [draft.kind.rawValue, cleanMessage(draft.message), cleanContact(draft.contact) ?? ""].joined(separator: "\0")
+    }
+
+    /// The id to send with. The relay keeps one note per id, so the same note sent again keeps its id; once it was edited
+    /// after a try (`tried`: that try's key, "" when its id can't be used again) it's another note, with a new one.
+    public static func clientID(_ id: String, tried: String?, key: String) -> String {
+        tried == nil || tried == key ? id : UUID().uuidString.lowercased()
     }
 
     /// Whether this build sends for real: release builds always; debug builds only with ONETHING_FEEDBACK_SEND=1.
@@ -136,19 +162,26 @@ public enum FeedbackSource: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum FeedbackOutcome: String, Sendable {
-    case sent, retry, failed
+    /// `sentNoReply`: filed, but the email that came with it wasn't kept.
+    /// `changed`: the relay has another note with this id (an earlier try did arrive); the draft stays, for a new id.
+    case sent, sentNoReply, retry, changed, failed
+
+    /// The note got there: nothing to send again.
+    public var isSent: Bool { self == .sent || self == .sentNoReply }
 
     /// What the sheet says.
     public var text: String {
         switch self {
         case .sent: return Feedback.sentText
+        case .sentNoReply: return Feedback.sentNoReplyText
         case .retry: return Feedback.retryText
+        case .changed: return Feedback.changedText
         case .failed: return Feedback.failedText
         }
     }
 }
 
-/// What was typed in the sheet. The clientID is made once per sheet and sent again on every retry.
+/// What was typed in the sheet. The clientID stays while the same note is sent again (Feedback.clientID).
 public struct FeedbackDraft: Sendable {
     public var kind: FeedbackKind
     public var message: String
@@ -259,8 +292,8 @@ public struct FeedbackClient: Sendable {
             return .sent
         }
         do {
-            let (_, response) = try await session.data(for: request)
-            return Feedback.classify(status: (response as? HTTPURLResponse)?.statusCode)
+            let (answer, response) = try await session.data(for: request)
+            return Feedback.classify(status: (response as? HTTPURLResponse)?.statusCode, gaveContact: body.privateContact != nil, answer: answer)
         } catch {
             return .retry
         }

@@ -32,9 +32,24 @@ turn sync off.
   not used for sync: OneDrive already copies the folder as it is, and both at once would copy every change twice. Move
   the tasks folder out of OneDrive (**⋯ › Tasks folder › Choose another folder…**) to sync with merging instead.
 
+* **Turning gist sync off** takes this computer's tasks out of the gist it used, and out of no other. One Thing remembers exactly which
+  gist that was, and whose, also when it's turned off while signed out or while the gist is only just being made. If it can't be
+  reached then (no connection, signed out, signed in to another account, or it's public now), the
+  Sync panel says so and One Thing tries that same gist again at every sync, also after a restart. Deleted on GitHub: nothing is
+  left to do, but "not found" only counts as deleted in the account whose gist it was
+  (when an older version didn't write down whose it was, it counts as deleted: anyone with a secret gist's id can open it). When One Thing doesn't know which gist it was
+  it doesn't guess. If GitHub's answer to making it was lost, the Sync panel keeps saying so until you turn the sync on, sync once and
+  turn it off again (that finds the gist); if an older version left it out, it says once what to look for.
+* **Cloud drives** work the same way: the folder that was used is remembered, also when another account is added or the automatic
+  choice moves to another drive. For a drive that isn't on this computer any more, the Sync panel says so once, when you change how it syncs;
+  on another computer you can **Forget** this one.
+* **A gist is secret, not locked:** it isn't listed, but anyone with its link can open it, and GitHub keeps its earlier versions
+  until you delete it. One Thing asks GitHub right before each write whether it's still private and looks again in the answer.
+  GitHub can't be told to write *only if* it's private, so a gist made public in that moment can still get one write; sync then pauses and says so.
+
 ## Libraries and computers
 
-* A **library** is a set of tasks that syncs together. It is named after the tasks folder (`One Thing` by default), so the usual folder on every computer meets the others, and a second tasks folder with another name stays separate. Change the name in the Sync panel to join or split them.
+* A **library** is a set of tasks that syncs together. It is named after the tasks folder (`One Thing` by default), so the usual folder on every computer meets the others, and a second tasks folder with another name stays separate. Change the name in the Sync panel to join or split them: this computer's copy under the old name is then taken out.
 * The Sync panel lists the **other computers** and when each last synced. **Forget** one you no longer use (or an old tasks folder of this computer) and it's no longer merged.
 
 ## Changes on more than one computer

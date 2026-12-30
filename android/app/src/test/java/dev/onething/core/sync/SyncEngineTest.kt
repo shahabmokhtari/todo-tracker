@@ -13,6 +13,7 @@ import java.time.ZoneOffset
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -93,6 +94,27 @@ class SyncEngineTest {
         assertTrue(File(b.root, ".onething/trash").list()!!.any { it.endsWith("Old idea.md") })
         // Nothing changed since: a sync does nothing at all.
         assertTrue(b.sync().changes == 0)
+    }
+
+    @Test
+    fun aFolderMarkedAsAnUnfinishedCopyAfterItSyncedIsntTakenAsDeleted() {
+        val a = folderDevice("Laptop")
+        val b = folderDevice("Phone")
+        a.store.update { it.addTask(NewTask("Keep me", groupId = it.groups[0].id), Actor.USER, now) }
+        a.sync()
+        b.sync()
+        a.sync()
+        val mark = File(a.root, "Work/.onething-unfinished-copy")
+        mark.writeText("")
+        val failure = runCatching { a.sync() }.exceptionOrNull()
+        assertTrue("$failure", failure is java.io.IOException && failure.message!!.contains("Sync waits"))
+        b.sync()
+        assertEquals(listOf("Keep me"), b.titles())
+        mark.delete()
+        a.sync()
+        b.sync()
+        assertEquals(listOf("Keep me"), a.titles())
+        assertEquals(listOf("Keep me"), b.titles())
     }
 
     @Test
@@ -241,14 +263,108 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aGistThatIsntKnownToBePrivateGetsNothing() {
+        val github = FakeGitHub()
+        var saved: String? = null
+        val remote = GistRemote(github, { "token" }, { saved }, { saved = it })
+        val snapshot = DeviceSnapshot("me1", "Me", Instant.EPOCH, emptyList())
+        remote.publish(snapshot, { ByteArray(0) }, null)
+        remote.read("me1", null)
+        val id = github.ids.single()
+        for (visibility in listOf(true, null)) {
+            github.setPublic(id, visibility)
+            val writes = { github.requests.count { it.method != "GET" } }
+            val before = writes()
+            // The one in use, asked again before every write; and a device that finds it for the first time.
+            assertThrows(java.io.IOException::class.java) { remote.publish(snapshot, { ByteArray(0) }, null) }
+            assertThrows(java.io.IOException::class.java) { remote.forget("other1") }
+            assertThrows(java.io.IOException::class.java) { GistRemote(github, { "token" }, { null }, {}).publish(snapshot, { ByteArray(0) }, null) }
+            assertEquals(before, writes())
+            assertEquals(listOf(id), github.ids)
+        }
+
+        // The person deletes it: still paused, until they start over (sync off and on forgets which gist it was).
+        github.setPublic(id, true)
+        assertThrows(java.io.IOException::class.java) { remote.read("me1", null) }
+        github.remove(id)
+        assertThrows(java.io.IOException::class.java) { remote.publish(snapshot, { ByteArray(0) }, null) }
+        saved = null
+        remote.publish(snapshot, { ByteArray(0) }, null)
+        assertEquals(1, github.ids.size)
+    }
+
+    /** GitHub can't be told "only if it's still private", so it's looked at again in the answer to the write. */
+    @Test
+    fun aGistThatGoesPublicBetweenTheCheckAndTheWriteIsSaidAtOnce() {
+        for ((then, said) in listOf(true to "became public while", null to "stayed private")) {
+            val github = FakeGitHub()
+            var saved: String? = null
+            val remote = GistRemote(github, { "token" }, { saved }, { saved = it })
+            val snapshot = DeviceSnapshot("me1", "Me", Instant.EPOCH, emptyList())
+            remote.publish(snapshot, { ByteArray(0) }, null)
+            for (write in listOf({ remote.publish(snapshot, { ByteArray(0) }, null); Unit }, { remote.forget("other1") })) {
+                github.setPublic("g1", false)
+                github.beforeWrite = { github.setPublic("g1", then) }
+                val problem = assertThrows(java.io.IOException::class.java) { write() }.message!!
+                assertTrue(problem, said in problem)
+            }
+        }
+    }
+
+    /** Review finding: with the remembered gist gone, any other private gist of the same name was quietly used instead. */
+    @Test
+    fun anotherGistNeverStandsInForTheRememberedOne() {
+        for (goesPublic in listOf(false, true)) for (otherIsOlder in listOf(true, false)) {
+            val github = FakeGitHub()
+            val snapshot = DeviceSnapshot("me1", "Me", Instant.EPOCH, emptyList())
+            // Two of the same name: the fake's g1 is the older one.
+            GistRemote(github, { "token" }, { null }, {}).publish(snapshot, { ByteArray(0) }, null)
+            github.copy("g1")
+            val (mine, other) = if (otherIsOlder) "g2" to "g1" else "g1" to "g2"
+            var saved: String? = mine
+            fun start() = GistRemote(github, { "token" }, { saved }, { saved = it })
+            val writes = { github.requests.count { it.method != "GET" } }
+            val before = writes()
+            val what = "public first: $goesPublic, the other older: $otherIsOlder"
+            val paused = { work: () -> Unit -> assertTrue(what, assertThrows(what, java.io.IOException::class.java) { work() }.message!!.startsWith("Sync is paused")) }
+
+            if (goesPublic) {
+                github.setPublic(mine, true)
+                val used = start()
+                paused { used.publish(snapshot, { ByteArray(0) }, null) }
+                paused { used.publish(snapshot, { ByteArray(0) }, null) }
+                paused { start().read("me1", null) }
+            }
+            github.remove(mine)
+            val remote = start()
+            paused { remote.read("me1", null) }
+            paused { remote.publish(snapshot, { ByteArray(0) }, null) }
+            paused { remote.forget("other1") }
+            assertEquals(what, mine, saved)
+            assertEquals(what, before, writes())
+            assertTrue(what, github.requests.none { it.url.endsWith("/gists/$other") })
+        }
+    }
+
+    @Test
+    fun aGistRememberedFromAnotherAccountIsNotUsed() {
+        val github = FakeGitHub()
+        val remote = GistRemote(github, { "token" }, { "someone-elses" }, {})
+        assertThrows(java.io.IOException::class.java) { remote.read("me1", null) }
+        assertEquals(emptyList<String>(), github.ids)
+        assertTrue(github.requests.none { it.url.contains("someone-elses") })
+    }
+
+    @Test
     fun theTokenNeverFollowsARedirectAwayFromGitHub() {
         val seen = mutableListOf<HttpRequest>()
+        val mine = "\"description\":\"One Thing sync: OneThing\",\"public\":false"
         val http = HttpTransport { r ->
             seen.add(r)
             when {
-                r.url.startsWith("https://api.github.com/gists?") -> HttpResponse(200, emptyMap(), "[]".toByteArray())
+                r.url.startsWith("https://api.github.com/gists?") -> HttpResponse(200, emptyMap(), "[{\"id\":\"g1\",$mine,\"files\":{\"onething-sync.md\":{}}}]".toByteArray())
                 r.url == "https://api.github.com/gists/g1" -> HttpResponse(302, mapOf("Location" to "https://evil.example/steal"), ByteArray(0))
-                else -> HttpResponse(200, emptyMap(), "{\"files\":{}}".toByteArray())
+                else -> HttpResponse(200, emptyMap(), "{$mine,\"files\":{\"onething-sync.md\":{}}}".toByteArray())
             }
         }
         val gist = GistRemote(http, { "secret" }, { "g1" }, {})

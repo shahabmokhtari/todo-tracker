@@ -21,6 +21,9 @@ public sealed class GistRemote : ISyncRemote
     public const int MaxBundleBytes = 9 * 1024 * 1024;
 
     private const string Api = "https://api.github.com";
+
+    /// <summary>GitHub lists at most 3,000 gists (100 a page).</summary>
+    private const int MaxPages = 30;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;
     private readonly Func<CancellationToken, Task<string>> _token;
@@ -28,33 +31,69 @@ public sealed class GistRemote : ISyncRemote
     private readonly Action<string> _saveId;
     private readonly string _description;
     private readonly Dictionary<string, Dictionary<string, string>> _contents = [];
+    private readonly Action<string>? _saveAccount;
+    private readonly Action<bool>? _making;
     private bool _looked;
+
+    /// <summary>Set by <see cref="At"/>: this gist and no other, in this account.</summary>
+    private (string Id, string? Account)? _only;
+
+    /// <summary>The ETag of the gist when it was last seen to be ours and private (asking again then costs a 304).</summary>
+    private string? _checkedTag;
 
     /// <param name="http">Talks to api.github.com.</param>
     /// <param name="token">A GitHub token with the gist scope.</param>
     /// <param name="loadId">The gist used before (null the first time: it is looked up, or made on the first publish).</param>
     /// <param name="saveId">Remembers the gist.</param>
     /// <param name="library">Which set of tasks (one gist each, so separate tasks folders never mix).</param>
-    public GistRemote(HttpClient http, Func<CancellationToken, Task<string>> token, Func<string?> loadId, Action<string> saveId, string library = "OneThing")
+    /// <param name="saveAccount">Remembers whose gist it is (GitHub's number for the account), after <paramref name="saveId"/>.</param>
+    /// <param name="making">True right before GitHub is asked to make the gist, false when it said no (when it did, <paramref name="saveId"/> says so).</param>
+    public GistRemote(HttpClient http, Func<CancellationToken, Task<string>> token, Func<string?> loadId, Action<string> saveId, string library = "OneThing", Action<string>? saveAccount = null, Action<bool>? making = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _token = token ?? throw new ArgumentNullException(nameof(token));
         _loadId = loadId ?? throw new ArgumentNullException(nameof(loadId));
         _saveId = saveId ?? throw new ArgumentNullException(nameof(saveId));
         _description = DescriptionPrefix + library;
+        _saveAccount = saveAccount;
+        _making = making;
     }
+
+    /// <summary>
+    /// Exactly this gist, to take a device out of it: none is ever looked up by name, so another of the same name isn't
+    /// touched. Deleted since: there's nothing left to do (only believed in the account whose gist it was).
+    /// </summary>
+    public static GistRemote At(HttpClient http, Func<CancellationToken, Task<string>> token, string id, string? account, string library) =>
+        new(http, token, () => id, _ => { }, library) { _only = (id, account) };
 
     public string Identity => "gist:" + _description;
 
     public async Task ForgetAsync(string device, CancellationToken cancellationToken)
     {
-        if (await GistIdAsync(cancellationToken).ConfigureAwait(false) is not { } id || device is not { Length: > 1 and <= 64 } || !device.All(char.IsAsciiLetterOrDigit))
+        if (device is not { Length: > 1 and <= 64 } || !device.All(char.IsAsciiLetterOrDigit))
+        {
+            throw new ArgumentException("Not a device id.", nameof(device));
+        }
+
+        if (await GistIdAsync(cancellationToken).ConfigureAwait(false) is not { } id)
+        {
+            return;
+        }
+
+        if (!await CheckPrivateAsync(id, cancellationToken, $"device-{device}.json").ConfigureAwait(false))
         {
             return;
         }
 
         using var response = await SendAsync(HttpMethod.Patch, $"/gists/{id}", new JsonObject { ["files"] = new JsonObject { [$"device-{device}.json"] = null } }, cancellationToken).ConfigureAwait(false);
+        if (_only is not null && response.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Anyone with its id can open it, but only its owner can change it.
+            throw new HttpRequestException(OtherAccount, null, response.StatusCode);
+        }
+
         await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
+        RequireStillPrivate(JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)));
     }
 
     public async Task<RemoteSnapshot?> ReadAsync(string self, string? knownVersion, CancellationToken cancellationToken)
@@ -74,6 +113,8 @@ public sealed class GistRemote : ISyncRemote
 
         await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
         var gist = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))!;
+        RequirePrivate(gist);
+        _checkedTag = response.Headers.ETag?.ToString();
         var devices = new List<DeviceSnapshot>();
         var partial = false;
         _contents.Clear();
@@ -149,19 +190,37 @@ public sealed class GistRemote : ISyncRemote
         {
             files[Marker] = new JsonObject { ["content"] = "# One Thing sync\n\nOne Thing keeps each device's tasks here to sync them. Don't edit these files.\n" };
         }
+        else
+        {
+            await CheckPrivateAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         var body = id is null ? new JsonObject { ["description"] = _description, ["public"] = false, ["files"] = files } : new JsonObject { ["files"] = files };
         {
+            if (id is null)
+            {
+                // Written down first: when the answer never arrives, there may be a gist whose id isn't known.
+                _making?.Invoke(true);
+            }
+
             using var response = await SendAsync(id is null ? HttpMethod.Post : HttpMethod.Patch, id is null ? "/gists" : $"/gists/{id}", body, cancellationToken).ConfigureAwait(false);
+            if (id is null && (int)response.StatusCode is >= 400 and < 500)
+            {
+                _making?.Invoke(false);
+            }
+
             await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
             var gist = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))!;
             if (id is null && gist["id"]?.GetValue<string>() is { } created)
             {
                 _saveId(created);
+                SaveAccount(gist);
 
                 // Another device may have made one at the same moment: look again next time.
                 _looked = false;
             }
+
+            RequireStillPrivate(gist);
 
             // Our write is the only change since we read the gist when the version before it is the one we read:
             // then the next check may start from here; otherwise it must look again.
@@ -194,15 +253,125 @@ public sealed class GistRemote : ISyncRemote
         var message = response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "GitHub didn't accept the sign-in (sign in again with gh auth login, with the gist scope).",
-            HttpStatusCode.NotFound => "The sync gist wasn't found (was it deleted?).",
+            HttpStatusCode.NotFound => "Sync is paused: your sync gist wasn't found on GitHub (was it deleted?). Turn sync off and on again to start over.",
             HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests => "GitHub is limiting requests right now; sync tries again later.",
             _ => $"GitHub answered {(int)response.StatusCode}: {detail[..Math.Min(200, detail.Length)]}",
         };
         throw new HttpRequestException(message, null, response.StatusCode);
     }
 
+    /// <summary>
+    /// Asked right before every write: the gist is still the sync gist, and still private (it can be made public on
+    /// github.com at any time). Otherwise nothing is sent. False: it was deleted, and it's the only one wanted; or it
+    /// doesn't have <paramref name="file"/>.
+    /// </summary>
+    private async Task<bool> CheckPrivateAsync(string id, CancellationToken cancellationToken, string? file = null)
+    {
+        var tag = file is null && _checkedTag is { } known && EntityTagHeaderValue.TryParse(known, out var parsed) ? parsed : null;
+        using var response = await SendAsync(HttpMethod.Get, $"/gists/{id}", null, cancellationToken, tag).ConfigureAwait(false);
+        if (tag is not null && response.StatusCode == HttpStatusCode.NotModified)
+        {
+            return true;
+        }
+
+        if (_only is { } only && response.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Whose it was isn't known (an older version didn't write it down): anyone with a secret gist's id can open it,
+            // so one that isn't found was deleted.
+            if (only.Account is { } whose)
+            {
+                await RequireAccountAsync(whose, cancellationToken).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+
+        await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
+        var gist = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        if (_only?.Account is { } account && AccountOf(gist) is { } owner && owner != account)
+        {
+            throw new InvalidOperationException(OtherAccount);
+        }
+
+        RequirePrivate(gist);
+        _checkedTag = response.Headers.ETag?.ToString();
+        return file is null || gist?["files"]?[file] is not null;
+    }
+
+    private const string OtherAccount = "that gist belongs to another GitHub account than the one signed in now: sign in to that one again";
+
+    /// <summary>GitHub says "not found" for what's deleted and for what this account may not see: only its own account can tell.</summary>
+    private async Task RequireAccountAsync(string account, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/user", null, cancellationToken).ConfigureAwait(false);
+        await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
+        var user = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        if (user?["id"]?.ToJsonString() != account)
+        {
+            throw new InvalidOperationException(OtherAccount);
+        }
+    }
+
+    private static string? AccountOf(JsonNode? gist) => gist?["owner"]?["id"]?.ToJsonString();
+
+    private void SaveAccount(JsonNode? gist)
+    {
+        if (AccountOf(gist) is { } account)
+        {
+            _saveAccount?.Invoke(account);
+        }
+    }
+
+    private static bool? IsPublic(JsonNode? gist) => gist?["public"] is JsonValue value && value.TryGetValue<bool>(out var said) ? said : null;
+
+    /// <summary>
+    /// Looked at again in GitHub's answer to a write: GitHub can't be told to write only if the gist is still private, so
+    /// one made public in the moment since the check is said here (what was written can't be taken back).
+    /// </summary>
+    private void RequireStillPrivate(JsonNode? gist)
+    {
+        if (IsPublic(gist) is not { } isPublic)
+        {
+            _checkedTag = null;
+            throw new InvalidOperationException("Sync is paused: One Thing couldn't make sure that your sync gist on GitHub stayed private while it was writing to it. Look at it on GitHub; sync tries again later.");
+        }
+
+        if (isPublic)
+        {
+            _checkedTag = null;
+            throw new InvalidOperationException("Sync is paused: your sync gist on GitHub became public while One Thing was writing to it, so anyone may have read your tasks there. Delete that gist on GitHub, then turn sync off and on again to start over with a private one.");
+        }
+    }
+
+    private bool IsOurs(JsonNode? gist) =>
+        string.Equals(gist?["description"]?.GetValue<string>(), _description, StringComparison.OrdinalIgnoreCase) && gist!["files"]?[Marker] is not null;
+
+    /// <summary>Throws unless GitHub says this is the sync gist and that it's private.</summary>
+    private void RequirePrivate(JsonNode? gist)
+    {
+        var isPublic = IsPublic(gist);
+        if (isPublic == false && IsOurs(gist))
+        {
+            return;
+        }
+
+        _looked = false;
+        _checkedTag = null;
+        if (isPublic == true)
+        {
+            throw new InvalidOperationException("Sync is paused: your sync gist on GitHub is public, not private, so anyone could read it. Delete that gist on GitHub, then turn sync off and on again to start over with a private one.");
+        }
+
+        throw new InvalidOperationException("Sync is paused: One Thing couldn't make sure that your sync gist on GitHub is private. Nothing was sent; it tries again later.");
+    }
+
     private async Task<string?> GistIdAsync(CancellationToken cancellationToken)
     {
+        if (_only is { } only)
+        {
+            return only.Id;
+        }
+
         var known = _loadId() is { Length: > 0 } saved ? saved : null;
         if (known is not null && _looked)
         {
@@ -212,17 +381,18 @@ public sealed class GistRemote : ISyncRemote
         // A gist made earlier (on another device, or before a reinstall): found by its description and marker file.
         // Looked for once per start (and after making one): if two devices each made one at the same moment, every
         // device moves to the oldest, so they meet again.
-        var found = new List<(string Id, string Created)>();
-        for (var page = 1; page <= 5; page++)
+        // Only gists this account has are listed, so one remembered from another account is never used.
+        var found = new List<(string Id, string Created, JsonNode Gist)>();
+        for (var page = 1; page <= MaxPages; page++)
         {
             using var response = await SendAsync(HttpMethod.Get, $"/gists?per_page=100&page={page}", null, cancellationToken).ConfigureAwait(false);
             await EnsureAsync(response, cancellationToken).ConfigureAwait(false);
             var gists = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))!.AsArray();
             foreach (var gist in gists)
             {
-                if (string.Equals(gist?["description"]?.GetValue<string>(), _description, StringComparison.OrdinalIgnoreCase) && gist!["files"]?[Marker] is not null && gist["id"]?.GetValue<string>() is { } id)
+                if (IsOurs(gist) && gist!["id"]?.GetValue<string>() is { } id)
                 {
-                    found.Add((id, gist["created_at"]?.GetValue<string>() ?? string.Empty));
+                    found.Add((id, gist["created_at"]?.GetValue<string>() ?? string.Empty, gist));
                 }
             }
 
@@ -232,17 +402,33 @@ public sealed class GistRemote : ISyncRemote
             }
         }
 
-        _looked = true;
-        if (found.Count == 0)
+        // The remembered one has to be there and private. Another of the same name never stands in for it: that's for the
+        // person to choose, by starting over.
+        if (known is not null)
         {
-            return known;
+            if (found.FirstOrDefault(f => f.Id == known).Gist is not { } mine)
+            {
+                throw new InvalidOperationException("Sync is paused: your sync gist isn't in this GitHub account (was it deleted, or are you signed in to another account?). Turn sync off and on again to start over.");
+            }
+
+            RequirePrivate(mine);
         }
 
-        var oldest = found.OrderBy(f => f.Created, StringComparer.Ordinal).ThenBy(f => f.Id, StringComparer.Ordinal).First().Id;
+        if (found.Count == 0)
+        {
+            _looked = true;
+            return null;
+        }
+
+        var (oldest, _, listed) = found.OrderBy(f => f.Created, StringComparer.Ordinal).ThenBy(f => f.Id, StringComparer.Ordinal).First();
+        RequirePrivate(listed);
+        _looked = true;
         if (oldest != known)
         {
             _saveId(oldest);
         }
+
+        SaveAccount(listed);
 
         return oldest;
     }

@@ -135,6 +135,10 @@ class SyncEngine(
 
         val known = if (reading) state.remoteVersion else state.seenVersion
         var local = store.readSync()
+        for (gone in state.publishedEntries) if (!local.entries.containsKey(gone.key)) {
+            // Left out, they would look deleted, and the other devices would trash their copies.
+            store.hiddenInUnfinishedCopy(gone.path)?.let { throw IOException("\"$it\" has the hidden file .onething-unfinished-copy in it, so One Thing leaves that folder alone and can't see the tasks you had there. Sync waits, so your other devices keep them. Delete that hidden file if the folder is yours, or move its files into another tab's folder.") }
+        }
         val snapshot = remote.read(state.deviceId, known)
         if (!reading && snapshot != null && !snapshot.partial) state.seenVersion = snapshot.version
         val last = state.publishedAt

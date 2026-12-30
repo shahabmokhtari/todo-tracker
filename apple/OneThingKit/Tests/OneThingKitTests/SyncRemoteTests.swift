@@ -10,16 +10,20 @@ final class FakeGitHub: HTTPTransport {
         var files: [String: String]
         var history: [String]
         var created: String
+        /// nil: GitHub doesn't say.
+        var isPublic: Bool? = false
     }
 
     var gists: [Gist] = []
+    /// Runs right before a change is written (what happens on github.com in between).
+    var beforeWrite: (() -> Void)?
     var requests: [URLRequest] = []
     var tokens: [String?] = []
     private var counter = 0
 
     private func json(_ gist: Gist) -> JSONValue {
         let files = JSONObject(gist.files.sorted { $0.key < $1.key }.map { ($0.key, .object(JSONObject([("filename", .string($0.key)), ("content", .string($0.value)), ("truncated", .bool(false))]))) })
-        return .object(JSONObject([("id", .string(gist.id)), ("description", .string(gist.description)), ("created_at", .string(gist.created)), ("files", .object(files)),
+        return .object(JSONObject([("id", .string(gist.id)), ("description", .string(gist.description)), ("public", gist.isPublic.map { .bool($0) } ?? .null), ("created_at", .string(gist.created)), ("files", .object(files)),
                                    ("history", .array(gist.history.reversed().map { .object(JSONObject([("version", .string($0))])) }))]))
     }
 
@@ -51,11 +55,13 @@ final class FakeGitHub: HTTPTransport {
             let id = String(path.dropFirst("/gists/".count))
             guard let i = gists.firstIndex(where: { $0.id == id }) else { return respond(request, 404, nil) }
             if request.httpMethod == "PATCH" {
+                beforeWrite?()
+                beforeWrite = nil
                 for (name, file) in body?["files"]?.objectValue?.pairs ?? [] { gists[i].files[name] = file.isNull ? nil : file.objectValue?["content"]?.stringValue }
                 counter += 1
                 gists[i].history.append("rev\(counter)")
             }
-            let etag = "\"\(gists[i].history.last!)\""
+            let etag = "\"\(gists[i].history.last!)\(gists[i].isPublic == false ? "" : "-seen")\""
             if request.httpMethod == "GET", request.value(forHTTPHeaderField: "If-None-Match") == etag { return respond(request, 304, nil, etag: etag) }
             return respond(request, 200, json(gists[i]), etag: etag)
         }
@@ -172,6 +178,110 @@ final class SyncRemoteTests: XCTestCase {
         XCTAssertTrue(github.gists.isEmpty)
     }
 
+    private func paused(_ words: String, _ work: () async throws -> Void) async {
+        do {
+            try await work()
+            XCTFail("sent")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains(words), error.localizedDescription)
+        }
+    }
+
+    func testAGistThatIsntKnownToBePrivateGetsNothing() async throws {
+        let (snapshot, contents, _) = try fixtureSnapshot()
+        let github = FakeGitHub()
+        var saved: String?
+        let remote = GistRemote(http: github, token: { "t" }, loadId: { saved }, saveId: { saved = $0 })
+        _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil)
+        _ = try await remote.read(self: snapshot.device, knownVersion: nil)
+
+        for visibility in [true, nil] as [Bool?] {
+            github.gists[0].isPublic = visibility
+            let before = github.gists[0].history
+            let writes = { github.requests.filter { $0.httpMethod != "GET" }.count }
+            let sent = writes()
+            // The one in use, asked again before every write; and a device that finds it for the first time.
+            await paused("private") { _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+            await paused("private") { try await remote.forget("other1") }
+            let other = GistRemote(http: github, token: { "t" }, loadId: { nil }, saveId: { _ in })
+            await paused("private") { _ = try await other.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+            XCTAssertEqual(github.gists.map(\.history), [before], "nothing written, and no other gist made")
+            XCTAssertEqual(writes(), sent)
+        }
+
+        // The person deletes it: still paused, until they start over (sync off and on forgets which gist it was).
+        github.gists[0].isPublic = true
+        await paused("public") { _ = try await remote.read(self: snapshot.device, knownVersion: nil) }
+        github.gists.removeAll()
+        await paused("Turn sync off and on again") { _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+        saved = nil
+        _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil)
+        XCTAssertEqual(github.gists.map(\.isPublic), [false])
+    }
+
+    /// GitHub can't be told "only if it's still private", so it's looked at again in the answer to the write.
+    func testAGistThatGoesPublicBetweenTheCheckAndTheWriteIsSaidAtOnce() async throws {
+        let (snapshot, contents, _) = try fixtureSnapshot()
+        for (then, said) in [(true, "became public while"), (nil, "stayed private")] as [(Bool?, String)] {
+            let github = FakeGitHub()
+            var saved: String?
+            let remote = GistRemote(http: github, token: { "t" }, loadId: { saved }, saveId: { saved = $0 })
+            _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil)
+            github.beforeWrite = { github.gists[0].isPublic = then }
+            await paused(said) { _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+            github.gists[0].isPublic = false
+            github.beforeWrite = { github.gists[0].isPublic = then }
+            await paused(said) { try await remote.forget("other1") }
+        }
+    }
+
+    func testAGistRememberedFromAnotherAccountIsNotUsed() async throws {
+        let (snapshot, contents, _) = try fixtureSnapshot()
+        let github = FakeGitHub()
+        let remote = GistRemote(http: github, token: { "t" }, loadId: { "someone-elses" }, saveId: { _ in })
+        await paused("account") { _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+        XCTAssertTrue(github.gists.isEmpty)
+        XCTAssertFalse(github.requests.contains { $0.url?.path.contains("someone-elses") == true })
+    }
+
+    /// Review finding: with the remembered gist gone, any other private gist of the same name was quietly used instead.
+    func testAnotherGistNeverStandsInForTheRememberedOne() async throws {
+        let (snapshot, contents, _) = try fixtureSnapshot()
+        for (goesPublic, otherIsOlder) in [(false, true), (false, false), (true, true), (true, false)] {
+            let github = FakeGitHub()
+            var saved: String?
+            func start() -> GistRemote { GistRemote(http: github, token: { "t" }, loadId: { saved }, saveId: { saved = $0 }) }
+            let used = start()
+            _ = try await used.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil)
+            _ = try await used.read(self: snapshot.device, knownVersion: nil)
+            let mine = try XCTUnwrap(saved)
+            var other = github.gists[0]
+            other.id = "other"
+            other.created = otherIsOlder ? "2025-01-01T00:00:00Z" : "2027-01-01T00:00:00Z"
+            other.history = ["theirs"]
+            github.gists.append(other)
+            let sent = github.requests.filter { $0.httpMethod != "GET" }.count
+            let what = "public first: \(goesPublic), the other older: \(otherIsOlder)"
+
+            if goesPublic {
+                github.gists[0].isPublic = true
+                await paused("public") { _ = try await used.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+                await paused("public") { _ = try await used.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+                await paused("public") { _ = try await start().read(self: snapshot.device, knownVersion: nil) }
+            }
+            github.gists.removeFirst()
+            for remote in [used, start()] {
+                await paused("Sync is paused") { _ = try await remote.read(self: snapshot.device, knownVersion: nil) }
+                await paused("Sync is paused") { _ = try await remote.publish(snapshot, read: { contents[$0.hash]! }, readVersion: nil) }
+                await paused("Sync is paused") { try await remote.forget("other1") }
+            }
+            XCTAssertEqual(saved, mine, what)
+            XCTAssertEqual(github.gists.map(\.history), [["theirs"]], what)
+            XCTAssertEqual(github.requests.filter { $0.httpMethod != "GET" }.count, sent, what)
+            XCTAssertFalse(github.requests.contains { $0.url?.path == "/gists/other" }, "not even read: \(what)")
+        }
+    }
+
     func testTheTokenOnlyEverGoesToGitHub() async throws {
         // A redirect elsewhere goes on without the token; one to GitHub keeps it.
         var request = URLRequest(url: URL(string: "https://evil.example.com/x")!)
@@ -202,10 +312,11 @@ final class TruncatingGitHub: HTTPTransport {
         requests.append(request)
         let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "\"e\""])!
         if request.url?.host == "evil.example.com" { return (Data("{}".utf8), ok) }
-        if request.url?.path == "/gists" { return (Data("[]".utf8), ok) }
         let file = JSONObject([("truncated", .bool(true)), ("raw_url", .string("https://evil.example.com/device.json"))])
-        let gist = JSONObject([("id", .string("g1")), ("files", .object(JSONObject([("device-0a1b2c3d4e5f60718293a4b5c6d7e8f9.json", .object(file))]))),
+        let gist = JSONObject([("id", .string("g1")), ("description", .string("One Thing sync: OneThing")), ("public", .bool(false)),
+                               ("files", .object(JSONObject([(GistRemote.marker, .object(JSONObject())), ("device-0a1b2c3d4e5f60718293a4b5c6d7e8f9.json", .object(file))]))),
                                ("history", .array([.object(JSONObject([("version", .string("r1"))]))]))])
-        return (Data(JSONText.write(.object(gist)).utf8), ok)
+        let list = request.url?.path == "/gists"
+        return (Data(JSONText.write(list ? .array([.object(gist)]) : .object(gist)).utf8), ok)
     }
 }

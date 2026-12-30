@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -47,6 +48,7 @@ class FeedbackTest {
         assertEquals(relay["maxContact"]!!.jsonPrimitive.int, Feedback.MAX_CONTACT)
         val texts = f["texts"]!!.jsonObject
         assertEquals(texts.text("sent"), Feedback.SENT_TEXT)
+        assertEquals(texts.text("sentNoReply"), Feedback.SENT_NO_REPLY_TEXT)
         assertEquals(texts.text("retry"), Feedback.RETRY_TEXT)
         assertEquals(texts.text("failed"), Feedback.FAILED_TEXT)
         assertEquals(texts.text("publicNotice"), Feedback.PUBLIC_NOTICE)
@@ -101,6 +103,35 @@ class FeedbackTest {
     }
 
     @Test
+    fun aRetryKeepsItsIdOnlyWhileItIsTheSameNote() {
+        for (c in fixture()["tries"]!!.jsonArray.map { it.jsonObject }) {
+            var id = "first"
+            var tried: String? = null
+            for ((i, s) in c["steps"]!!.jsonArray.map { it.jsonObject }.withIndex()) {
+                val key = Feedback.tryKey(s.text("kind")!!, s.text("message")!!, s.text("contact"))
+                val next = Feedback.clientId(id, tried, key)
+                assertEquals("${c.text("name")}, try ${i + 1}", s["newId"]!!.jsonPrimitive.boolean, next != id)
+                id = next
+                tried = if (s.text("outcome") == "changed") "" else key
+            }
+        }
+    }
+
+    @Test
+    fun anEmailThatWasntKeptIsNeverPromisedAReply() {
+        val replies = fixture()["replies"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(replies.isNotEmpty())
+        for (c in replies) {
+            val outcome = Feedback.classify(c["status"]!!.jsonPrimitive.int, c["gaveContact"]!!.jsonPrimitive.boolean, c.text("answer")!!)
+            assertEquals(c.toString(), c.text("outcome")!!.lowercase(), outcome.name.replace("_", "").lowercase())
+        }
+        // And through the client, with a relay that doesn't know about private details.
+        val client = FeedbackClient(transport = { _, _, _ -> FeedbackTransport.Answer(202, "{\"ref\":\"IS-A\"}") })
+        assertEquals(Feedback.Outcome.SENT_NO_REPLY, client.send(Feedback.Draft(Feedback.Kind.BUG, "Hi", "nobody@example.com", "button", "x"), phone))
+        assertEquals(Feedback.Outcome.SENT, client.send(Feedback.Draft(Feedback.Kind.BUG, "Hi", " ", "button", "x"), phone))
+    }
+
+    @Test
     fun theCounterCountsCodePoints() {
         assertEquals(3, Feedback.length(" 😀a\u0007b "))
         assertEquals(2000, Feedback.cleanMessage("x".repeat(2500)).length)
@@ -133,7 +164,7 @@ class FeedbackTest {
         val answers = ArrayDeque(listOf<Int?>(null, 503, 202))
         val client = FeedbackClient(transport = { url, headers, body ->
             seen += Triple(url, headers, body)
-            answers.removeFirst() ?: throw IOException("offline")
+            FeedbackTransport.Answer(answers.removeFirst() ?: throw IOException("offline"), "{\"ref\":\"IS-A\"}")
         }, url = "https://relay.test/v1/issues")
         val draft = Feedback.Draft(Feedback.Kind.IDEA, "More colors", "", "shake", "4b1a1f1e-0000-4000-8000-000000000001")
 
@@ -152,7 +183,7 @@ class FeedbackTest {
 
     @Test
     fun aRejectedNoteFailsAndNothingToSendIsNeverPosted() {
-        val client = FeedbackClient(transport = { _, _, _ -> 400 })
+        val client = FeedbackClient(transport = { _, _, _ -> FeedbackTransport.Answer(400) })
         assertEquals(Feedback.Outcome.FAILED, client.send(Feedback.Draft(Feedback.Kind.BUG, "Hi", null, "button", "x"), phone))
         val never = FeedbackClient(transport = { _, _, _ -> error("must not send") })
         assertEquals(Feedback.Outcome.FAILED, never.send(Feedback.Draft(Feedback.Kind.BUG, "  \u0007 ", null, "button", "x"), phone))

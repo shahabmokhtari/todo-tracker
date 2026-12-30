@@ -2,7 +2,7 @@ namespace OneThing.Desktop.Tests;
 
 public sealed class SingleInstanceTests
 {
-    private static string Unique() => "onething-test-" + Guid.NewGuid().ToString("N");
+    private static string Unique() => "ot-test-" + Guid.NewGuid().ToString("N")[..12]; // macOS allows only 104 characters for the whole socket path
 
     [Fact]
     public async Task Only_the_first_launch_runs_and_later_ones_ask_it_to_show_itself()

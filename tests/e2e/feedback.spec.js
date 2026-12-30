@@ -16,6 +16,8 @@ let relay;
 /** What the stand-in relay got, and what it answers next (202 when nothing is queued). */
 const received = [];
 const answers = [];
+/** What it says about the email: kept for a reply, or nothing (as a relay that drops it). */
+let keeps = { contact: 'kept' };
 
 test.beforeAll(async () => {
   relay = http.createServer((req, res) => {
@@ -25,7 +27,7 @@ test.beforeAll(async () => {
       received.push({ method: req.method, url: req.url, headers: req.headers, body: JSON.parse(body) });
       const status = answers.shift() ?? 202;
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(status < 300 ? { ref: 'IS-E2E00001', status: 'queued' } : { error: 'stand-in' }));
+      res.end(JSON.stringify(status < 300 ? { ref: 'IS-E2E00001', status: 'queued', ...keeps } : { error: 'stand-in' }));
     });
   });
   await new Promise((resolve) => relay.listen(relayPort, '127.0.0.1', resolve));
@@ -87,6 +89,67 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
   expect(first.body.labels).toEqual(['kind:idea', `platform:${first.body.metadata.Platform}`, 'source:button']);
   expect(Object.keys(first.body.metadata)).toEqual(['Platform', 'App version', 'Source']);
   expect(errors).toEqual([]);
+});
+
+test('Send feedback: an email the relay didn’t keep is never promised a reply', async ({ page, request }) => {
+  keeps = {};
+  await openAsOwner(page, request, '/?feedback=button');
+  const sheet = page.locator('#drawer');
+  await sheet.getByLabel('Your note').fill('Bigger buttons, please');
+  await sheet.getByLabel('Email (optional)').fill('nobody@example.com');
+  await sheet.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('#toast')).toContainText('We couldn’t keep your email, so we can’t reply.');
+  keeps = { contact: 'kept' };
+});
+
+test('Send feedback: edited after a try whose answer was lost, it goes as a new note; and an id already taken gets a new one', async ({ page, request }) => {
+  received.length = 0;
+  await openAsOwner(page, request, '/?feedback=button');
+  const sheet = page.locator('#drawer');
+  const status = sheet.locator('.feedback-status');
+  const send = sheet.getByRole('button', { name: 'Send' });
+  await sheet.getByLabel('Your note').fill('The list jumps');
+  await sheet.getByLabel('Email (optional)').fill('a-side@example.com');
+  answers.push(503);
+  await send.click();
+  await expect(status).toHaveText('Couldn’t send — check your connection and try again.');
+
+  await sheet.getByLabel('Email (optional)').fill('b-side@example.com');
+  answers.push(409);
+  await send.click();
+  await expect(status).toHaveText('Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note.');
+  await expect(sheet.getByLabel('Your note')).toHaveValue('The list jumps');
+
+  await send.click();
+  await expect(page.locator('#toast')).toContainText('Thanks — we read every note.');
+  expect(received.map((r) => r.body.private.contact)).toEqual(['a-side@example.com', 'b-side@example.com', 'b-side@example.com']);
+  expect(new Set(received.map((r) => r.body.clientID)).size).toBe(3);
+});
+
+test('Send feedback: an answer that doesn’t name the note never closes the sheet, and the same note goes again', async ({ page, request }) => {
+  received.length = 0;
+  await openAsOwner(page, request, '/?feedback=button');
+  const sheet = page.locator('#drawer');
+  await sheet.getByLabel('Your note').fill('The clock is late');
+  const ids = [];
+  const odd = [
+    { status: 200, body: '' }, { status: 200, contentType: 'text/html', body: '<html>Sign in to the Wi-Fi</html>' }, { status: 204 },
+    { status: 202, contentType: 'application/json', body: '{"ref":' }, { status: 202, contentType: 'application/json', body: '{"status":"queued"}' },
+  ];
+  for (const answer of odd) {
+    await page.route('**/api/plugins/feedback', async (route) => {
+      ids.push(route.request().postDataJSON().clientID);
+      await route.fulfill(answer);
+    }, { times: 1 });
+    await sheet.getByRole('button', { name: 'Send' }).click();
+    await expect.poll(() => ids.length).toBe(odd.indexOf(answer) + 1);
+    await expect(sheet.locator('.feedback-status')).toHaveText('Couldn’t send — check your connection and try again.');
+    await expect(sheet.getByLabel('Your note')).toHaveValue('The clock is late');
+  }
+  await sheet.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('#toast')).toContainText('Thanks — we read every note.');
+  expect(received).toHaveLength(1);
+  expect(new Set([...ids, received[0].body.clientID]).size).toBe(1);
 });
 
 test('Send feedback: from Settings, and a refused note says something went wrong', async ({ page, request }) => {

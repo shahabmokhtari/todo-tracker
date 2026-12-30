@@ -99,9 +99,12 @@ public sealed class SyncEngine : IDisposable
 
     /// <summary>
     /// This device stops writing to the place: its snapshot there goes (between syncs, so a sync already running can't
-    /// put it back), and from now on the place is used as <paramref name="mode"/>.
+    /// put it back), and from now on the place is used as <paramref name="mode"/>. <paramref name="from"/>: where the snapshot
+    /// is, when that isn't where the place is now; asked once no sync is running (one may just have made the place), and null
+    /// when there is nothing to take out. <paramref name="device"/>: who this device was when it wrote there, when that's known
+    /// (its identity file may have been replaced since).
     /// </summary>
-    public async Task RetireAsync(SyncMode mode, CancellationToken cancellationToken = default)
+    public async Task RetireAsync(SyncMode mode, Func<ISyncRemote?>? from = null, string? device = null, CancellationToken cancellationToken = default)
     {
         Mode = mode;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -109,7 +112,19 @@ public sealed class SyncEngine : IDisposable
         {
             Mode = mode;
             using var crossProcess = await VaultFiles.AcquireLockAsync(_lockPath, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
-            await _remote.ForgetAsync(_state.DeviceId, cancellationToken).ConfigureAwait(false);
+            if ((from is null ? _remote : from()) is not { } remote)
+            {
+                return;
+            }
+
+            var self = device ?? _state.DeviceId;
+            if (self.Length == 0)
+            {
+                // Which snapshot is this device's can't be told: saying it went would be wrong.
+                throw new InvalidOperationException(_state.Problem ?? "this computer's sync identity can't be read");
+            }
+
+            await remote.ForgetAsync(self, cancellationToken).ConfigureAwait(false);
             _state.Published = null;
             _state.SeenVersion = null;
         }
@@ -170,6 +185,15 @@ public sealed class SyncEngine : IDisposable
         // but an unchanged place still costs next to nothing to check).
         var known = reading ? _state.RemoteVersion : _state.SeenVersion;
         var local = await _store.ReadSyncAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var gone in _state.PublishedEntries.Where(e => !local.Entries.ContainsKey(e.Key) && e.Path is not null))
+        {
+            if (_store.HiddenInUnfinishedCopy(gone.Path) is { } folder)
+            {
+                // Left out, they would look deleted, and the other devices would trash their copies.
+                throw new IOException($"\"{folder}\" has the hidden file .onething-unfinished-copy in it, so One Thing leaves that folder alone and can't see the tasks you had there. Sync waits, so your other devices keep them. Delete that hidden file if the folder is yours, or move its files into another tab's folder.");
+            }
+        }
+
         var remote = await _remote.ReadAsync(_state.DeviceId, known, cancellationToken).ConfigureAwait(false);
         if (!reading && remote is { Partial: false })
         {

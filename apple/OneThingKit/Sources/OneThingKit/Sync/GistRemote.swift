@@ -66,6 +66,10 @@ public final class GistRemote: SyncRemote {
     private let gistDescription: String
     private var contents: [String: [String: String]] = [:]
     private var looked = false
+    /// The ETag of the gist when it was last seen to be ours and private (asking again then costs a 304).
+    private var checkedTag: String?
+    /// GitHub lists at most 3,000 gists (100 a page).
+    private static let maxPages = 30
 
     /// - Parameters:
     ///   - loadId: the gist used before (nil the first time: it is looked up, or made on the first publish).
@@ -83,9 +87,12 @@ public final class GistRemote: SyncRemote {
 
     public func forget(_ device: String) async throws {
         guard let id = try await gistId(), device.utf16.count > 1, device.utf16.count <= 64, Ordinal.isAsciiLetterOrDigit(device) else { return }
+        try await checkPrivate(id)
         var request = try await self.request("PATCH", "/gists/\(id)")
         request.httpBody = body(.object(JSONObject([("files", .object(JSONObject([("device-\(device).json", .null)])))])))
-        try ensure(try await http.send(request))
+        let result = try await http.send(request)
+        try ensure(result)
+        try requireStillPrivate((try? JSONText.parse(result.0))?.objectValue ?? JSONObject())
     }
 
     public func read(self device: String, knownVersion: String?) async throws -> RemoteSnapshot? {
@@ -98,6 +105,8 @@ public final class GistRemote: SyncRemote {
         if response.statusCode == 304 { return nil }
         try ensure((data, response))
         guard let gist = (try? JSONText.parse(data))?.objectValue else { throw GistError(status: response.statusCode, message: "GitHub sent something that isn't a gist.") }
+        try requirePrivate(gist)
+        checkedTag = response.value(forHTTPHeaderField: "ETag")
         var devices: [DeviceSnapshot] = []
         var partial = false
         contents.removeAll()
@@ -155,6 +164,7 @@ public final class GistRemote: SyncRemote {
         let id = try await gistId()
         var request: URLRequest
         if let id {
+            try await checkPrivate(id)
             request = try await self.request("PATCH", "/gists/\(id)")
             request.httpBody = body(.object(JSONObject([("files", .object(files))])))
         } else {
@@ -170,6 +180,7 @@ public final class GistRemote: SyncRemote {
             // Another device may have made one at the same moment: look again next time.
             looked = false
         }
+        try requireStillPrivate(gist)
         // Our write is the only change since we read the gist when the version before it is the one we read.
         let history = gist["history"]?.arrayValue ?? []
         let before = history.count > 1 ? history[1].objectValue?["version"]?.stringValue : nil
@@ -197,11 +208,50 @@ public final class GistRemote: SyncRemote {
         let message: String
         switch response.statusCode {
         case 401: message = "GitHub didn't accept the sign-in. Sign in to GitHub again (with access to gists)."
-        case 404: message = "The sync gist wasn't found (was it deleted?)."
+        case 404: message = "Sync is paused: your sync gist wasn't found on GitHub (was it deleted?). Turn sync off and on again to start over."
         case 403, 429: message = "GitHub is limiting requests right now; sync tries again later."
         default: message = "GitHub answered \(response.statusCode): \(detail.prefix(200))"
         }
         throw GistError(status: response.statusCode, message: message)
+    }
+
+    /// Asked right before every write: the gist is still the sync gist, and still private (it can be made public on
+    /// github.com at any time). Otherwise nothing is sent.
+    private func checkPrivate(_ id: String) async throws {
+        var request = try await self.request("GET", "/gists/\(id)")
+        if let checkedTag { request.setValue(checkedTag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await http.send(request)
+        if checkedTag != nil, response.statusCode == 304 { return }
+        try ensure((data, response))
+        try requirePrivate((try? JSONText.parse(data))?.objectValue ?? JSONObject())
+        checkedTag = response.value(forHTTPHeaderField: "ETag")
+    }
+
+    private func isOurs(_ gist: JSONObject) -> Bool {
+        Ordinal.equalIgnoreCase(gist["description"]?.stringValue, gistDescription) && gist["files"]?.objectValue?[Self.marker] != nil
+    }
+
+    /// Throws unless GitHub says this is the sync gist and that it's private.
+    private func requirePrivate(_ gist: JSONObject) throws {
+        let isPublic = gist["public"]?.boolValue
+        if isPublic == false, isOurs(gist) { return }
+        looked = false
+        checkedTag = nil
+        if isPublic == true {
+            throw GistError(status: 0, message: "Sync is paused: your sync gist on GitHub is public, not private, so anyone could read it. Delete that gist on GitHub, then turn sync off and on again to start over with a private one.")
+        }
+        throw GistError(status: 0, message: "Sync is paused: One Thing couldn't make sure that your sync gist on GitHub is private. Nothing was sent; it tries again later.")
+    }
+
+    /// Looked at again in GitHub's answer to a write: GitHub can't be told to write only if the gist is still private, so one
+    /// made public in the moment since the check is said here (what was written can't be taken back).
+    private func requireStillPrivate(_ gist: JSONObject) throws {
+        let isPublic = gist["public"]?.boolValue
+        if isPublic == false { return }
+        checkedTag = nil
+        throw GistError(status: 0, message: isPublic == true
+            ? "Sync is paused: your sync gist on GitHub became public while One Thing was writing to it, so anyone may have read your tasks there. Delete that gist on GitHub, then turn sync off and on again to start over with a private one."
+            : "Sync is paused: One Thing couldn't make sure that your sync gist on GitHub stayed private while it was writing to it. Look at it on GitHub; sync tries again later.")
     }
 
     /// The gist used, found by its description and marker file (made earlier on another device, or before a reinstall).
@@ -210,23 +260,35 @@ public final class GistRemote: SyncRemote {
     private func gistId() async throws -> String? {
         let known = loadId().flatMap { $0.isEmpty ? nil : $0 }
         if let known, looked { return known }
-        var found: [(id: String, created: String)] = []
-        for page in 1...5 {
+        // Only gists this account has are listed, so one remembered from another account is never used.
+        var found: [(id: String, created: String, gist: JSONObject)] = []
+        for page in 1...Self.maxPages {
             let request = try await self.request("GET", "/gists?per_page=100&page=\(page)")
             let (data, response) = try await http.send(request)
             try ensure((data, response))
             let gists = (try? JSONText.parse(data))?.arrayValue ?? []
             for gist in gists {
-                guard let o = gist.objectValue, Ordinal.equalIgnoreCase(o["description"]?.stringValue, gistDescription),
-                      o["files"]?.objectValue?[Self.marker] != nil, let id = o["id"]?.stringValue else { continue }
-                found.append((id, o["created_at"]?.stringValue ?? ""))
+                guard let o = gist.objectValue, isOurs(o), let id = o["id"]?.stringValue else { continue }
+                found.append((id, o["created_at"]?.stringValue ?? "", o))
             }
             if gists.count < 100 { break }
         }
+        // The remembered one has to be there and private. Another of the same name never stands in for it: that's for the
+        // person to choose, by starting over.
+        if let known {
+            guard let mine = found.first(where: { $0.id == known }) else {
+                throw GistError(status: 0, message: "Sync is paused: your sync gist isn't in this GitHub account (was it deleted, or are you signed in to another account?). Turn sync off and on again to start over.")
+            }
+            try requirePrivate(mine.gist)
+        }
+        guard let oldest = found.sorted(by: { Ordinal.less($0.created, $1.created) || ($0.created == $1.created && Ordinal.less($0.id, $1.id)) }).first else {
+            looked = true
+            return nil
+        }
+        try requirePrivate(oldest.gist)
         looked = true
-        guard let oldest = found.sorted(by: { Ordinal.less($0.created, $1.created) || ($0.created == $1.created && Ordinal.less($0.id, $1.id)) }).first?.id else { return known }
-        if oldest != known { saveId(oldest) }
-        return oldest
+        if oldest.id != known { saveId(oldest.id) }
+        return oldest.id
     }
 
     private func raw(_ url: String) async throws -> String {

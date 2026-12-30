@@ -97,15 +97,44 @@ public sealed class FeedbackApiTests : IAsyncLifetime
     [Theory]
     [InlineData("{\"ref\":5,\"status\":[\"queued\"]}")]
     [InlineData("not json")]
-    public async Task A_note_the_relay_took_is_sent_even_when_its_answer_looks_odd(string body)
+    [InlineData("<html>Sign in to the Wi-Fi</html>")]
+    [InlineData("{\"contact\":\"kept\"}")]
+    public async Task An_answer_that_isnt_the_relays_is_no_proof_that_the_note_arrived(string body)
     {
         using var app = await AppClientAsync();
         _server.Relay.Bodies.Enqueue(body);
 
+        using var response = await app.PostAsJsonAsync("/api/plugins/feedback", Note(Guid.NewGuid().ToString(), contact: "me@example.com"));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Single(_server.Relay.Requests);
+    }
+
+    [Fact]
+    public async Task An_id_the_relay_has_for_another_note_is_said_so_the_sheet_can_start_a_new_one()
+    {
+        using var app = await AppClientAsync();
+        _server.Relay.Answers.Enqueue(409);
+
         using var response = await app.PostAsJsonAsync("/api/plugins/feedback", Note(Guid.NewGuid().ToString()));
 
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.StartsWith("Your note wasn’t sent", (await response.Content.ReadFromJsonAsync<JsonNode>())!["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("me@example.com", "{\"ref\":\"IS-A\",\"status\":\"queued\",\"contact\":\"kept\"}", false)]
+    [InlineData("me@example.com", "{\"ref\":\"IS-A\",\"status\":\"queued\"}", true)]
+    [InlineData(null, "{\"ref\":\"IS-A\",\"status\":\"queued\"}", false)]
+    public async Task The_sheet_hears_when_the_email_wasnt_kept(string? contact, string answer, bool noReply)
+    {
+        using var app = await AppClientAsync();
+        _server.Relay.Bodies.Enqueue(answer);
+
+        using var response = await app.PostAsJsonAsync("/api/plugins/feedback", Note(Guid.NewGuid().ToString(), contact: contact));
+
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Single(_server.Relay.Requests);
+        Assert.Equal(noReply, (await response.Json())["noReply"]!.GetValue<bool>());
     }
 
     [Fact]

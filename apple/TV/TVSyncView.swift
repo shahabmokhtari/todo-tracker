@@ -53,7 +53,7 @@ struct TVSyncSetup: View {
             VStack(alignment: .leading, spacing: 30) {
                 Text("Sync with your other devices")
                     .font(.system(size: 60, weight: .bold, design: .rounded))
-                Text("Your Apple TV shows the tasks your phones and computers sync through a private GitHub gist. It keeps only a copy, so nothing is lost if tvOS clears it.")
+                Text("Your Apple TV shows the tasks your phones and computers sync through a private GitHub gist. It keeps only a copy: if tvOS clears it, your tasks come back from your other devices, except changes made here that hadn’t synced yet.")
                     .font(.system(size: 28))
                     .foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
@@ -154,7 +154,7 @@ struct TVSyncStatus: View {
             Button("Turn off", role: .destructive) { sync.turnOff() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your tasks stay on your other devices. The token is forgotten here.")
+            Text("The token is forgotten here. Your tasks stay on your other devices, and the ones already on this Apple TV stay here too.")
         }
     }
 

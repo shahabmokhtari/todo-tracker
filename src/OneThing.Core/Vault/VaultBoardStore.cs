@@ -1287,6 +1287,7 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
     private void WriteTaskFile(string rel, string text, bool isNew, Stack<Action> undo)
     {
         _options.BeforeWrite?.Invoke(rel);
+        EnsureNotInUnfinishedCopy(rel);
         var full = VaultFiles.Full(_root, rel);
         var previous = !isNew && File.Exists(full) ? File.ReadAllText(full) : null;
         try
@@ -1319,6 +1320,7 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
 
     private void MoveTaskFile(string from, string to, Stack<Action> undo)
     {
+        EnsureNotInUnfinishedCopy(to);
         var source = VaultFiles.Full(_root, from);
         var target = VaultFiles.Full(_root, to);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -1758,8 +1760,35 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
 
     private List<string> TopFolders() =>
         Directory.Exists(_root)
-            ? Directory.EnumerateDirectories(_root).Select(Path.GetFileName).OfType<string>().Where(IsGroupFolder).ToList()
+            ? Directory.EnumerateDirectories(_root).Select(Path.GetFileName).OfType<string>().Where(IsGroupFolder).Where(f => !IsUnfinishedCopy(Path.Combine(_root, f))).ToList()
             : [];
+
+    private static bool IsUnfinishedCopy(string dir) => File.Exists(Path.Combine(dir, VaultFiles.UnfinishedCopyMark));
+
+    /// <summary>What's in an unfinished copy isn't read: a task written there would be gone from the list (and, to sync, deleted).</summary>
+    private void EnsureNotInUnfinishedCopy(string rel)
+    {
+        if (UnfinishedCopyAround(rel) is { } dir)
+        {
+            throw new IOException($"\"{dir}\" in your tasks folder is a copy that didn't finish, so One Thing doesn't use it. Use another folder, or delete the hidden file .onething-unfinished-copy in it if the folder is yours.");
+        }
+    }
+
+    private string? UnfinishedCopyAround(string rel)
+    {
+        for (var dir = Path.GetDirectoryName(rel); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+        {
+            if (IsUnfinishedCopy(VaultFiles.Full(_root, dir)))
+            {
+                return dir.Replace('\\', '/');
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The unfinished copy a file is in, when the file is there: not listed any more, but not deleted either.</summary>
+    internal string? HiddenInUnfinishedCopy(string rel) => File.Exists(VaultFiles.Full(_root, rel)) ? UnfinishedCopyAround(rel) : null;
 
     private static bool IsGroupFolder(string name) => name.Length > 0 && name[0] is not ('.' or '_');
 
@@ -1778,7 +1807,7 @@ public sealed partial class VaultBoardStore : IBoardStore, IDisposable
             string[] subs;
             try
             {
-                if (!Directory.Exists(dir))
+                if (!Directory.Exists(dir) || IsUnfinishedCopy(dir))
                 {
                     return;
                 }

@@ -8,6 +8,9 @@ import java.util.UUID
 /** File names and safe writes in the tasks folder (OneThing.Core.Vault.VaultFiles). */
 object VaultFiles {
     const val META_FOLDER = ".onething"
+
+    /** The file that says a folder is a copy of the tasks that wasn't finished (the Mac app puts it there): never synced. */
+    const val UNFINISHED_COPY_MARK = ".onething-unfinished-copy"
     const val ATTACHMENTS_FOLDER = "_attachments"
 
     private val reserved = setOf(

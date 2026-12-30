@@ -361,6 +361,86 @@ public sealed class VaultStoreTests : IDisposable
         Assert.Equal(["Work", "Personal"], await store.ReadAsync(b => b.Groups.Select(g => g.Name).ToList()));
     }
 
+    /// <summary>The Mac app's folder move leaves these (TasksFolderMove.swift): the mark says so, not the name.</summary>
+    [Fact]
+    public async Task An_unfinished_copy_never_syncs_wherever_it_is_but_a_folder_that_only_has_its_name_does()
+    {
+        var store = Open();
+        await Add(store, "Plan");
+        foreach (var copy in new[] { "_One Thing unfinished copy", Path.Combine("_Notes", "moved here") })
+        {
+            Directory.CreateDirectory(P(copy, "Work"));
+            await File.WriteAllTextAsync(P(copy, VaultFiles.UnfinishedCopyMark), "", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(P(copy, "AGENTS.md"), "private", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(P(copy, "Work", "Old.md"), "private", TestContext.Current.CancellationToken);
+        }
+
+        Directory.CreateDirectory(P("_One Thing unfinished copy 2"));
+        await File.WriteAllTextAsync(P("_One Thing unfinished copy 2", "Mine.md"), "mine", TestContext.Current.CancellationToken);
+        store.MarkDirty();
+
+        var paths = (await store.ReadSyncAsync(TestContext.Current.CancellationToken)).Entries.Values.Select(e => e.Path).ToList();
+        Assert.DoesNotContain(paths, p => p.Contains("AGENTS.md", StringComparison.Ordinal) || p.Contains("Old.md", StringComparison.Ordinal));
+        Assert.Contains("_One Thing unfinished copy 2/Mine.md", paths);
+        Assert.Contains("Work/Plan.md", paths);
+    }
+
+    [Theory]
+    [InlineData("Work/Recovered")]
+    [InlineData("Recovered")]
+    public async Task Tasks_in_an_unfinished_copy_moved_among_the_tasks_are_left_alone(string moved)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = Open();
+        await Add(store, "Plan");
+        await File.WriteAllTextAsync(P("Work", "Plan.html"), "<p>rich</p>", ct);
+        var copy = P([.. moved.Split('/')]);
+        Directory.CreateDirectory(Path.Combine(copy, "Work"));
+        File.Copy(P("Work", "Plan.md"), Path.Combine(copy, "Work", "Plan.md"));
+        File.Copy(P("Work", "Plan.html"), Path.Combine(copy, "Work", "Plan.html"));
+        await File.WriteAllTextAsync(Path.Combine(copy, "Work", "Only here.md"), "# Only here\n", ct);
+        await File.WriteAllTextAsync(Path.Combine(copy, VaultFiles.UnfinishedCopyMark), "", ct);
+        Directory.CreateDirectory(P("Work", "Recovered 2"));
+        await File.WriteAllTextAsync(P("Work", "Recovered 2", "Mine.md"), "# Mine\n", ct);
+        store.MarkDirty();
+
+        Assert.Equal(["Mine", "Plan"], (await store.ReadAsync(b => b.Items.Select(i => i.Title).ToList())).Order());
+        Assert.DoesNotContain("Recovered", await store.ReadAsync(b => b.Groups.Select(g => g.Name).ToList()));
+        var paths = (await store.ReadSyncAsync(ct)).Entries.Values.Select(e => e.Path).ToList();
+        Assert.DoesNotContain(paths, p => p.StartsWith(moved + "/", StringComparison.Ordinal));
+        Assert.Contains("Work/Plan.md", paths);
+        Assert.Contains("Work/Plan.html", paths);
+        Assert.Contains("Work/Recovered 2/Mine.md", paths);
+
+        // Written into it, a file from another computer would be left out next time, which says it was deleted.
+        var text = System.Text.Encoding.UTF8.GetBytes("# New\n");
+        var refused = await Assert.ThrowsAsync<IOException>(() => store.ApplySyncAsync([new OneThing.Core.Sync.SyncOp(OneThing.Core.Sync.SyncOpKind.Write, moved + "/New.md", null, text)], ct));
+        Assert.Contains("copy that didn't finish", refused.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(copy, "New.md")));
+        Assert.True(File.Exists(Path.Combine(copy, "Work", "Only here.md")));
+    }
+
+    [Fact]
+    public async Task A_task_is_never_saved_into_an_unfinished_copy_where_it_would_disappear()
+    {
+        var store = Open();
+        await File.WriteAllTextAsync(P("Work", VaultFiles.UnfinishedCopyMark), "", TestContext.Current.CancellationToken);
+
+        try
+        {
+            await Add(store, "Plan");
+        }
+        catch (IOException)
+        {
+            // Said, so nothing seems saved.
+            return;
+        }
+
+        Assert.False(File.Exists(P("Work", "Plan.md")));
+        store.MarkDirty();
+        Assert.Contains("Plan", await store.ReadAsync(b => b.Items.Select(i => i.Title).ToList()));
+    }
+
     [Fact]
     public async Task Settings_a_newer_version_added_are_kept_when_this_one_saves()
     {

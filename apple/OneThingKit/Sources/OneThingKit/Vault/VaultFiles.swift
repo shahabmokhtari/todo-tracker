@@ -3,6 +3,8 @@ import Foundation
 /// File names in the tasks folder and what may sync. Port of C#'s `VaultFiles` and `VaultBoardStore.IsSyncablePath`.
 public enum VaultFiles {
     public static let metaFolder = ".onething"
+    /// The file that says a folder is a copy of the tasks that wasn't finished (`TasksFolderMove`): kept for the person, never synced.
+    public static let unfinishedCopyMark = ".onething-unfinished-copy"
     public static let attachmentsFolder = "_attachments"
 
     private static let reserved: Set<String> = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",

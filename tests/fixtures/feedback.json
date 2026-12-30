@@ -1,5 +1,5 @@
 {
-  "about": "Send feedback: what every app sends to the issues relay, and what each answer means. A draft (kind, message, optional email, source, the sheet's clientID) plus coarse facts about the device become the request body; never anything from the tasks. The message: control characters removed (except new lines and tabs), trimmed, cut to maxMessage code points (2000 unless the case says), trimmed again; nothing left means nothing to send (body null). The title is \"<Kind> · <Platform>: \" and the message's first line, trimmed; longer than 256 code points (GitHub's limit), it's cut to 255, trimmed, and ends with \"…\" (the whole message is the body). The email: control characters removed (all of them, new lines and tabs too), trimmed, cut to maxContact (200) code points, trimmed again, and left out when nothing is left. Everything at the top level is public: the relay posts it on GitHub. So the email and the device facts (OS, Device, Language, Screen) go only in \"private\", which is never posted (a relay that doesn't know it ignores it); left out when empty. Metadata keeps this key order and leaves out what isn't known. Answers: 2xx is sent; 408, 429, 5xx and no answer at all (offline, status null) mean try again with the same clientID; any other 4xx failed. Checked by the C# core (FeedbackFixtureTests), the server (FeedbackApiTests), the web app (feedback.test.mjs), Swift (FeedbackTests) and Kotlin (FeedbackTest).",
+  "about": "Send feedback: what every app sends to the issues relay, and what each answer means. A draft (kind, message, optional email, source, the sheet's clientID) plus coarse facts about the device become the request body; never anything from the tasks. The message: control characters removed (except new lines and tabs), trimmed, cut to maxMessage code points (2000 unless the case says), trimmed again; nothing left means nothing to send (body null). The title is \"<Kind> · <Platform>: \" and the message's first line, trimmed; longer than 256 code points (GitHub's limit), it's cut to 255, trimmed, and ends with \"…\" (the whole message is the body). The email: control characters removed (all of them, new lines and tabs too), trimmed, cut to maxContact (200) code points, trimmed again, and left out when nothing is left. Everything at the top level is public: the relay posts it on GitHub. So the email and the device facts (OS, Device, Language, Screen) go only in \"private\", which is never posted (a relay that doesn't know it ignores it); left out when empty. Metadata keeps this key order and leaves out what isn't known. Answers: 2xx is sent; 408, 429, 5xx and no answer at all (offline, status null) mean try again with the same clientID; any other 4xx failed. When an email was sent, the relay says whether it was kept for a reply (\"contact\": \"kept\"); any other answer to a note it took (an older relay's, or one that can't be read) means there can be no reply, and the sheet says so (\"replies\"). Checked by the C# core (FeedbackFixtureTests), the server (FeedbackApiTests), the web app (feedback.test.mjs), Swift (FeedbackTests) and Kotlin (FeedbackTest).",
   "relay": {
     "url": "https://issues.awesomehq.app/v1/issues",
     "publicKey": "pk_gGPPMjRSsuHaXRdgdXvUevvL",
@@ -8,9 +8,11 @@
   },
   "texts": {
     "sent": "Thanks — we read every note.",
+    "sentNoReply": "Thanks — we read every note. We couldn’t keep your email, so we can’t reply.",
     "retry": "Couldn’t send — check your connection and try again.",
+    "changed": "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note.",
     "failed": "Couldn’t send your note: something went wrong on our side. Please try again later.",
-    "publicNotice": "Your note will be public: it’s posted on GitHub, where anyone can read it, with the app version and your platform. Leave out anything private.",
+    "publicNotice": "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private.",
     "finePrint": "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.",
     "contactHint": "Only if you’d like a reply. It isn’t posted on GitHub."
   },
@@ -159,7 +161,44 @@
       "body": null
     }
   ],
+  "replies": [
+    { "gaveContact": true, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\",\"contact\":\"kept\"}", "outcome": "sent" },
+    { "gaveContact": true, "status": 200, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"filed\",\"contact\":\"not_kept\"}", "outcome": "sentNoReply" },
+    { "gaveContact": true, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\"}", "outcome": "sentNoReply" },
+    { "gaveContact": true, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"contact\":[\"kept\"]}", "outcome": "sentNoReply" },
+    { "gaveContact": true, "status": 202, "answer": "{\"contact\":\"kept\"}", "outcome": "retry" },
+    { "gaveContact": true, "status": 202, "answer": "not json", "outcome": "retry" },
+    { "gaveContact": false, "status": 200, "answer": "<html>Sign in to the Wi-Fi</html>", "outcome": "retry" },
+    { "gaveContact": false, "status": 202, "answer": "", "outcome": "retry" },
+    { "gaveContact": false, "status": 202, "answer": "[]", "outcome": "retry" },
+    { "gaveContact": false, "status": 202, "answer": "{\"ref\":5}", "outcome": "retry" },
+    { "gaveContact": false, "status": 202, "answer": "{\"ref\":\"\"}", "outcome": "retry" },
+    { "gaveContact": true, "status": 409, "answer": "{\"error\":\"client_id_conflict\"}", "outcome": "changed" },
+    { "gaveContact": false, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\"}", "outcome": "sent" },
+    { "gaveContact": true, "status": 503, "answer": "{\"contact\":\"kept\"}", "outcome": "retry" },
+    { "gaveContact": true, "status": 400, "answer": "", "outcome": "failed" }
+  ],
+  "tries": [
+    { "name": "the same note again keeps its id", "steps": [
+      { "kind": "bug", "message": "It stops", "contact": "a@example.com", "outcome": "retry", "newId": false },
+      { "kind": "bug", "message": " It stops\n", "contact": " a@example.com ", "outcome": "retry", "newId": false },
+      { "kind": "bug", "message": "It stops", "contact": "a@example.com", "outcome": "failed", "newId": false },
+      { "kind": "bug", "message": "It stops", "contact": "a@example.com", "outcome": "sent", "newId": false } ] },
+    { "name": "another address, or none, is another note", "steps": [
+      { "kind": "bug", "message": "It stops", "contact": "a@example.com", "outcome": "retry", "newId": false },
+      { "kind": "bug", "message": "It stops", "contact": "b@example.com", "outcome": "retry", "newId": true },
+      { "kind": "bug", "message": "It stops", "contact": "", "outcome": "retry", "newId": true },
+      { "kind": "bug", "message": "It stops", "contact": "a@example.com", "outcome": "sent", "newId": true } ] },
+    { "name": "so are another text and another kind", "steps": [
+      { "kind": "bug", "message": "It stops", "contact": "", "outcome": "retry", "newId": false },
+      { "kind": "bug", "message": "It starts", "contact": "", "outcome": "retry", "newId": true },
+      { "kind": "idea", "message": "It starts", "contact": "", "outcome": "sent", "newId": true } ] },
+    { "name": "an id the relay has for another note is never used again", "steps": [
+      { "kind": "bug", "message": "It stops", "contact": "", "outcome": "changed", "newId": false },
+      { "kind": "bug", "message": "It stops", "contact": "", "outcome": "sent", "newId": true } ] }
+  ],
   "outcomes": [
+    { "status": 409, "outcome": "changed" },
     { "status": 202, "outcome": "sent" },
     { "status": 200, "outcome": "sent" },
     { "status": 201, "outcome": "sent" },

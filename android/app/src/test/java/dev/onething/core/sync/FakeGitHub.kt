@@ -13,6 +13,9 @@ class FakeGitHub : HttpTransport {
     private class Gist(val description: String) {
         val files = LinkedHashMap<String, String>()
         val history = mutableListOf<String>()
+
+        /** null: GitHub doesn't say. */
+        var isPublic: Boolean? = false
     }
 
     private val gists = LinkedHashMap<String, Gist>()
@@ -22,11 +25,30 @@ class FakeGitHub : HttpTransport {
     var truncateAt = Int.MAX_VALUE
     val requests = mutableListOf<HttpRequest>()
 
+    /** Runs right before a change is written (what happens on github.com in between). */
+    var beforeWrite: (() -> Unit)? = null
+
     fun files(id: String): Map<String, String> = LinkedHashMap(gists[id]!!.files)
+
+    /** Changes who can see a gist, as on github.com. */
+    fun setPublic(id: String, value: Boolean?) {
+        gists[id]!!.isPublic = value
+    }
+
+    /** The person deletes a gist on github.com. */
+    fun remove(id: String) {
+        gists.remove(id)
+    }
+
+    /** Another gist with the same name and files, private and newer. */
+    fun copy(id: String) {
+        val from = gists[id]!!
+        gists["g${gists.size + 1}"] = Gist(from.description).apply { files.putAll(from.files); history.add("v1") }
+    }
 
     val ids: List<String> get() = gists.keys.toList()
 
-    private fun etag(id: String) = "\"${gists[id]!!.history.firstOrNull() ?: "v0"}\""
+    private fun etag(id: String) = "\"${gists[id]!!.history.firstOrNull() ?: "v0"}${if (gists[id]!!.isPublic == false) "" else "-seen"}\""
 
     private fun ok(body: JsonElement, etag: String?) = HttpResponse(200, if (etag != null) mapOf("ETag" to etag) else emptyMap(), NetJson.write(body).toByteArray())
 
@@ -44,7 +66,7 @@ class FakeGitHub : HttpTransport {
         }
         return JsonObject(
             linkedMapOf(
-                "id" to JsonPrimitive(id), "description" to JsonPrimitive(g.description), "created_at" to JsonPrimitive("2026-01-0${id.drop(1)}T00:00:00Z"),
+                "id" to JsonPrimitive(id), "description" to JsonPrimitive(g.description), "public" to JsonPrimitive(g.isPublic), "created_at" to JsonPrimitive("2026-01-0${id.drop(1)}T00:00:00Z"),
                 "files" to JsonObject(files), "history" to JsonArray(g.history.map { JsonObject(mapOf("version" to JsonPrimitive(it))) }),
             ),
         )
@@ -89,6 +111,8 @@ class FakeGitHub : HttpTransport {
             fullReads++
             return ok(gistJson(id), etag(id))
         }
+        beforeWrite?.invoke()
+        beforeWrite = null
         apply(id, body!!)
         return ok(gistJson(id), etag(id))
     }

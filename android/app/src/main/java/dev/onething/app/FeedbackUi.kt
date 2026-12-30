@@ -61,7 +61,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Send feedback: Bug, Idea or Other, a note, an optional email, sent to the owner's issues relay. Kept while open
- * (rotation too); a note that couldn't go out stays, and sending again uses the same clientID (never a second issue).
+ * (rotation too); a note that couldn't go out stays, and the same note sent again keeps its clientID (the relay keeps it once).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,8 +71,9 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
     var kind by rememberSaveable { mutableStateOf(Feedback.Kind.BUG.id) }
     var message by rememberSaveable { mutableStateOf("") }
     var contact by rememberSaveable { mutableStateOf("") }
-    // Made once per sheet: a retry is the same note to the relay.
-    val clientId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var clientId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    // The last try (Feedback.tryKey).
+    var tried by rememberSaveable { mutableStateOf<String?>(null) }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -83,6 +84,9 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
     fun send() {
         sending = true
         problem = null
+        val key = Feedback.tryKey((Feedback.Kind.of(kind) ?: Feedback.Kind.OTHER).id, message, contact)
+        clientId = Feedback.clientId(clientId, tried, key)
+        tried = key
         val draft = Feedback.Draft(Feedback.Kind.of(kind) ?: Feedback.Kind.OTHER, message, contact, source, clientId)
         val device = Feedback.Device(
             platform = "Android",
@@ -100,8 +104,9 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
         scope.launch {
             val outcome = withContext(Dispatchers.IO) { client.send(draft, device) }
             sending = false
-            if (outcome == Feedback.Outcome.SENT) {
-                Toast.makeText(context, Feedback.SENT_TEXT, Toast.LENGTH_LONG).show()
+            if (outcome == Feedback.Outcome.CHANGED) tried = ""
+            if (outcome == Feedback.Outcome.SENT || outcome == Feedback.Outcome.SENT_NO_REPLY) {
+                Toast.makeText(context, Feedback.text(outcome), Toast.LENGTH_LONG).show()
                 onClose()
             } else {
                 problem = Feedback.text(outcome)

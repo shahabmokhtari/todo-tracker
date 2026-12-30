@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanMessage, messageLength, counterText, classify, sourceOf, KINDS, TEXTS, MAX_MESSAGE } from '../../src/OneThing.Server/wwwroot/js/plugins/feedback.js';
+import { cleanMessage, messageLength, counterText, classify, sourceOf, tryKey, clientIdFor, outcomeOf, outcomeOfError, KINDS, TEXTS, MAX_MESSAGE } from '../../src/OneThing.Server/wwwroot/js/plugins/feedback.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/feedback.json', import.meta.url), 'utf8'));
 
@@ -16,6 +16,37 @@ test('each answer means what the shared fixture says: sent, try again, or failed
   for (const o of fixture.outcomes) assert.equal(classify(o.status), o.outcome, String(o.status));
   // One Thing on this computer couldn't be reached at all (fetch threw): try again too.
   assert.equal(classify(undefined), 'retry');
+});
+
+test('only an answer that names the note means it was sent, and a reply is only promised when it says so', () => {
+  for (const answer of [null, undefined, '', '<html>', [], {}, { ref: null }, { ref: '' }, { ref: 7 }, { status: 'queued', noReply: false }]) {
+    assert.equal(outcomeOf(answer, 'a@example.com'), 'retry', JSON.stringify(answer));
+  }
+  assert.equal(outcomeOf({ ref: 'IS-1', noReply: false }, 'a@example.com'), 'sent');
+  assert.equal(outcomeOf({ ref: 'IS-1', noReply: true }, 'a@example.com'), 'sentNoReply');
+  assert.equal(outcomeOf({ ref: 'IS-1' }, 'a@example.com'), 'sentNoReply');
+  assert.equal(outcomeOf({ ref: 'IS-1' }, ' '), 'sent');
+});
+
+test('a success that can’t be read isn’t a note that was sent', () => {
+  for (const status of [200, 202]) assert.equal(outcomeOfError({ status }), 'retry');
+  assert.equal(outcomeOfError({ status: 409 }), 'changed');
+  assert.equal(outcomeOfError({ status: 422 }), 'failed');
+  assert.equal(outcomeOfError(new TypeError('x')), 'retry');
+});
+
+test('a retry keeps its id only while it is the same note (tests/fixtures/feedback.json)', () => {
+  for (const c of fixture.tries) {
+    let id = 'first';
+    let tried = null;
+    for (const [i, s] of c.steps.entries()) {
+      const key = tryKey(s.kind, s.message, s.contact);
+      const next = clientIdFor(id, tried, key);
+      assert.equal(next !== id, s.newId, `${c.name}, try ${i + 1}`);
+      id = next;
+      tried = s.outcome === 'changed' ? '' : key;
+    }
+  }
 });
 
 test('the words, kinds and limit are the shared ones', () => {

@@ -118,6 +118,11 @@ public struct SettingsView: View {
                 #endif
             }
             }
+
+            Section {
+                Link("Privacy policy", destination: URL(string: "https://onething.awesomehq.app/privacy")!)
+                    .accessibilityIdentifier("settings-privacy")
+            }
         }
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet() }
         .navigationTitle("Settings")
@@ -153,7 +158,7 @@ public struct SettingsView: View {
         } header: {
             Text("Your tasks")
         } footer: {
-            Text("Saved as markdown files, synced with your other computers. You can open and edit them in any editor.")
+            Text("Saved as markdown files. You can open and edit them in any editor. To keep them in step with your other devices, turn on Sync.")
         }
     }
 

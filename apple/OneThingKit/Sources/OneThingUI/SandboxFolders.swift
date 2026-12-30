@@ -79,6 +79,7 @@ public final class SandboxFolders: ObservableObject {
                 picked[.tasks] = url
                 tasksFolderMissing = false
                 message = Self.message(outcome, folder: url.lastPathComponent, wasMissing: wasMissing)
+                    + TasksFolderMove.unfinished(in: url).map { " An earlier copy that didn’t finish is in “\($0)” there. Delete it when you don’t need it." }.joined()
             } catch {
                 message = "Couldn’t use that folder: \(error.localizedDescription) Your tasks are where they were."
             }

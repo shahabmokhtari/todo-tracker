@@ -154,9 +154,17 @@ public sealed class SyncService : IDisposable
             throw new ArgumentException($"There is no sync provider \"{choice}\".", nameof(choice));
         }
 
-        var writtenBefore = Written();
-        Save(new() { ["modes"] = string.Empty, ["provider"] = choice });
-        await RetireAsync(writtenBefore, cancellationToken).ConfigureAwait(false);
+        var usedBefore = Chosen().Select(u => (u.Provider, Spot: u.Provider.Spot(Library))).ToList();
+        lock (_settingsLock)
+        {
+            Save(new() { ["modes"] = string.Empty, ["provider"] = choice, ["retiring"] = Retire() });
+        }
+        if (await RetirePendingAsync(true, cancellationToken).ConfigureAwait(false) is { } problem)
+        {
+            SetProblem(problem);
+        }
+
+        await LeaveUnusedAsync(usedBefore, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -174,84 +182,319 @@ public sealed class SyncService : IDisposable
         var modes = Modes();
         if (modes.Count == 0)
         {
-            foreach (var (place, current) in Uses(out _))
+            foreach (var (place, current) in Chosen())
             {
                 modes[place.Id] = current;
             }
         }
 
-        var writtenBefore = Written();
+        var usedBefore = Chosen().Select(u => (u.Provider, Spot: u.Provider.Spot(Library))).ToList();
         modes[provider] = parsed;
-        var changes = new Dictionary<string, string> { ["modes"] = string.Join(';', modes.Select(m => $"{m.Key}={ModeName(m.Value)}")) };
-        if (Choice == "off")
+        lock (_settingsLock)
         {
-            changes["provider"] = "auto";
+            var changes = new Dictionary<string, string> { ["modes"] = string.Join(';', modes.Select(m => $"{m.Key}={ModeName(m.Value)}")), ["retiring"] = Retire() };
+            if (Choice == "off")
+            {
+                changes["provider"] = "auto";
+            }
+
+            Save(changes);
         }
-
-        Save(changes);
-        await RetireAsync(writtenBefore, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>The places this computer writes to now.</summary>
-    private List<ISyncProvider> Written() => [.. Uses(out _).Where(u => u.Mode.HasFlag(SyncMode.Write)).Select(u => u.Provider)];
-
-    /// <summary>
-    /// A place no longer written: this computer's snapshot there goes (else it would stay a computer the others merge
-    /// for months, and one starting to read the place later would bring back what was deleted here since).
-    /// </summary>
-    private async Task RetireAsync(List<ISyncProvider> writtenBefore, CancellationToken cancellationToken)
-    {
-        var writtenNow = Written();
-        var pending = Pending();
-        pending.UnionWith(writtenBefore.Where(p => !writtenNow.Contains(p)).Select(p => p.Id));
-        SaveSetting("retire", string.Join(';', pending));
-        if (await RetirePendingAsync(cancellationToken).ConfigureAwait(false) is { } problem)
+        if (await RetirePendingAsync(true, cancellationToken).ConfigureAwait(false) is { } problem)
         {
             SetProblem(problem);
         }
+
+        await LeaveUnusedAsync(usedBefore, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Places waiting for this computer's snapshot to go (tried again at every sync until it went).</summary>
-    private HashSet<string> Pending() => [.. (Setting("retire") ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries)];
-
-    /// <summary>Takes this computer's snapshot out of the places waiting for it; says what couldn't be (null: all done).</summary>
-    private async Task<string?> RetirePendingAsync(CancellationToken cancellationToken)
+    private async Task LeaveUnusedAsync(List<(ISyncProvider Provider, SyncSpot? Spot)> before, CancellationToken cancellationToken)
     {
-        var pending = Pending();
-        if (pending.Count == 0)
+        // A sync that was still running can have moved to another gist after the one to clean up was written down.
+        var writing = Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write)).Select(u => u.Provider).ToList();
+        var moved = before.Where(b => !writing.Contains(b.Provider) && b.Spot?.Id is not null && b.Provider.Spot(Library) is { Id: not null } now && now.Id != b.Spot.Id)
+            .Select(b => Leaving(b.Provider, b.Provider.Spot(Library)!)).ToList();
+        if (moved.Count > 0)
         {
-            return null;
+            lock (_settingsLock)
+            {
+                SaveSetting("retiring", Write([.. Pending(), .. moved]));
+            }
+
+            if (await RetirePendingAsync(true, cancellationToken).ConfigureAwait(false) is { } problem)
+            {
+                SetProblem(problem);
+            }
         }
 
-        var uses = Uses(out _);
-        string? problem = null;
-        foreach (var provider in Providers.Where(p => pending.Contains(p.Id)))
+        foreach (var provider in before.Select(b => b.Provider).Except(Chosen().Select(u => u.Provider)))
         {
+            provider.Leave(Library);
+        }
+    }
+
+    /// <summary>
+    /// The places chosen to be used, and how, also when one can't be reached right now (signed out, or still checking the
+    /// sign-in): what's there stays this computer's to take out. "auto" is the place it picks now.
+    /// </summary>
+    private List<(ISyncProvider Provider, SyncMode Mode)> Chosen()
+    {
+        var choice = Choice;
+        if (choice == "off")
+        {
+            return [];
+        }
+
+        var modes = Modes();
+        if (modes.Count > 0)
+        {
+            return [.. Providers.Where(p => modes.GetValueOrDefault(p.Id) != SyncMode.None).Select(p => (p, modes[p.Id]))];
+        }
+
+        if (choice == "auto")
+        {
+            return Active(out _) is { } active ? [(active, SyncMode.Both)] : [];
+        }
+
+        return [.. Providers.Where(p => p.Id == choice).Select(p => (p, SyncMode.Both))];
+    }
+
+    /// <summary>The places this computer writes to now, or did before they went out of reach.</summary>
+    private List<ISyncProvider> Written()
+    {
+        var library = Library;
+        bool Here(ISyncProvider place) => place.Check(_vault.RootPath).Available;
+        bool Left(ISyncProvider place)
+        {
+            var spot = place.Spot(library);
+            var state = StateFor(place);
+            return spot?.Id is not null || state.Published is not null || (spot is null && place.MayBeAtUnknownSpot(library));
+        }
+
+        var written = Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write)).Select(u => u.Provider).Where(p => Here(p) || Left(p)).ToList();
+        if (Choice == "auto" && Modes().Count == 0)
+        {
+            written.AddRange(Providers.Where(p => p.Automatic && !written.Contains(p) && Left(p)));
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// A spot no longer written: this computer's snapshot there goes (else it would stay a computer the others merge for
+    /// months, and one starting to read the place later would bring back what was deleted here since). Exactly which spot
+    /// is kept, across restarts, until that worked: by then the place may have been left, or be used somewhere else. A gist
+    /// that a running sync is only just making has no id yet: that's filled in once the sync is over.
+    /// </summary>
+    /// <param name="Device">Who this computer was then (its identity file may be replaced before it worked).</param>
+    private sealed record Retiring(string Provider, SyncSpot Spot, string? Device = null);
+
+    /// <summary>What is written now, added to what waits: saved together with the change that may end it.</summary>
+    private string Retire()
+    {
+        TakeLeftBehind();
+        return Write([.. Pending(), .. Written().Select(p => Leaving(p, LastSpot(p)))]);
+    }
+
+    private Retiring Leaving(ISyncProvider place, SyncSpot spot) => new(place.Id, spot, StateFor(place).DeviceId is { Length: > 0 } self ? self : null);
+
+    private const string FolderIdentity = "folder:";
+
+    /// <summary>Where this computer's tasks were last put (a cloud drive's folder can be another one by now).</summary>
+    private SyncSpot LastSpot(ISyncProvider place)
+    {
+        var spot = place.Spot(Library) ?? new SyncSpot(Library);
+        return spot.Id is null && StateFor(place) is { Published: not null, RemoteIdentity: { } at } && at.StartsWith(FolderIdentity, StringComparison.Ordinal)
+            ? spot with { Id = at[FolderIdentity.Length..] }
+            : spot;
+    }
+
+    /// <summary>Where the next sync puts them; null: not known before it.</summary>
+    private SyncSpot? NextSpot(ISyncProvider place)
+    {
+        if (place.Spot(Library) is not { } spot || spot.Id is not null || !place.Check(_vault.RootPath).Available)
+        {
+            return place.Spot(Library);
+        }
+
+        var at = place.CreateRemote(_vault.RootPath, Library).Identity;
+        return at.StartsWith(FolderIdentity, StringComparison.Ordinal) ? spot with { Id = at[FolderIdentity.Length..] } : spot;
+    }
+
+    /// <summary>Places that moved while in use (an older gist, another account's cloud drive): what's at the old spot waits to be taken out.</summary>
+    private void TakeLeftBehind()
+    {
+        lock (_settingsLock)
+        {
+            foreach (var place in Providers)
+            {
+                if (place.LeftBehind(Library) is { Count: > 0 } left)
+                {
+                    SaveSetting("retiring", Write([.. Pending(), .. left.Select(s => Leaving(place, s))]));
+                    place.ForgetLeftBehind(Library, left);
+                }
+            }
+
+            foreach (var (place, _) in Chosen().Where(u => u.Mode.HasFlag(SyncMode.Write) && u.Provider.Check(_vault.RootPath).Available))
+            {
+                if (LastSpot(place) is { Id: { } was } last && NextSpot(place) is { Id: { } next } && was != next)
+                {
+                    SaveSetting("retiring", Write([.. Pending(), Leaving(place, last)]));
+                }
+            }
+        }
+    }
+
+    private static string Write(IEnumerable<Retiring> pending) => JsonSerializer.Serialize(pending.Distinct());
+
+    private List<Retiring> Pending()
+    {
+        try
+        {
+            return [.. (JsonSerializer.Deserialize<List<Retiring?>>(Setting("retiring") is { Length: > 0 } saved ? saved : "[]") ?? []).OfType<Retiring>().Where(r => r.Provider is not null && r.Spot?.Library is not null)];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Takes this computer's snapshot out of the spots waiting for it (tried again at every sync until it went); says
+    /// what couldn't be (null: all done).
+    /// </summary>
+    /// <param name="changed">The person just changed how it syncs: also say what a cloud drive that isn't here any more keeps (not at every sync, for as long as it's gone).</param>
+    private async Task<string?> RetirePendingAsync(bool changed, CancellationToken cancellationToken)
+    {
+        TakeLeftBehind();
+        var problems = new List<string>();
+        if (Setting("retire") is { Length: > 0 } older)
+        {
+            // Written down by an earlier version, without the spot.
+            var known = Pending();
+            foreach (var provider in Providers.Where(p => older.Split(';').Contains(p.Id)))
+            {
+                if (provider.Spot(Library) is not null)
+                {
+                    known.Add(new Retiring(provider.Id, LastSpot(provider)));
+                }
+                else
+                {
+                    problems.Add(UnknownSpot(provider, Library));
+                }
+            }
+
+            SaveSetting("retiring", Write(known));
+            SaveSetting("retire", string.Empty);
+        }
+
+        // Chosen, not only in reach: one that's signed out for now is still written to.
+        var uses = Chosen();
+        foreach (var waiting in Pending())
+        {
+            if (Providers.FirstOrDefault(p => p.Id == waiting.Provider) is not { } provider)
+            {
+                continue;
+            }
+
             var mode = uses.FirstOrDefault(u => u.Provider == provider).Mode;
             if (mode.HasFlag(SyncMode.Write))
             {
-                // Written again since: nothing to take out.
-                pending.Remove(provider.Id);
-                continue;
+                // Names that differ only in case are the same gist (and, on many disks, the same folder).
+                var now = NextSpot(provider);
+                var sameLibrary = string.Equals(Library, waiting.Spot.Library, StringComparison.OrdinalIgnoreCase);
+                if (now is null && sameLibrary)
+                {
+                    // On again, and where isn't known before the next sync: it may be the same spot.
+                    continue;
+                }
+
+                if (sameLibrary && (waiting.Spot.Id is null || now!.Id == waiting.Spot.Id) && (waiting.Device is null || waiting.Device == StateFor(provider).DeviceId))
+                {
+                    // Written again since: nothing to take out.
+                    Retired(waiting);
+                    continue;
+                }
+            }
+
+            var current = waiting;
+            var unknown = false;
+            ISyncRemote? From()
+            {
+                if (current.Spot.Id is null)
+                {
+                    if (provider.Spot(current.Spot.Library) is not { } known)
+                    {
+                        // Never made, unless GitHub was asked to and its answer was lost.
+                        unknown = provider.MayBeAtUnknownSpot(current.Spot.Library);
+                        return null;
+                    }
+
+                    if (known != current.Spot)
+                    {
+                        // Written down at once: leaving the place forgets the id.
+                        var found = current with { Spot = known };
+                        Replace(current, found);
+                        current = found;
+                    }
+                }
+
+                return provider.RemoteAt(_vault.RootPath, current.Spot);
             }
 
             try
             {
                 // Through its engine, so a sync running through it right now can't put the snapshot back.
-                await EngineFor(provider, mode).RetireAsync(mode, cancellationToken).ConfigureAwait(false);
-                pending.Remove(provider.Id);
+                await EngineFor(provider, mode).RetireAsync(mode, From, current.Device, cancellationToken).ConfigureAwait(false);
+                if (unknown)
+                {
+                    // Keeps waiting: turned on again, the sync finds it, and turned off after that it's taken out.
+                    problems.Add(MaybeMade(provider, current.Spot.Library));
+                }
+                else
+                {
+                    Retired(current);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or HttpRequestException or TaskCanceledException or ArgumentException)
+            catch (SyncPlaceGoneException) when (!changed)
             {
-                problem = $"Couldn't take this computer's tasks out of {provider.Name} yet ({ex.Message}); it's tried again at the next sync.";
+                // Keeps waiting, in case the drive comes back.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or HttpRequestException or TaskCanceledException or ArgumentException or JsonException)
+            {
+                problems.Add($"Couldn't take this computer's tasks out of {provider.Name} yet ({ex.Message}); it's tried again at the next sync.");
             }
         }
 
-        SaveSetting("retire", string.Join(';', pending));
-        return problem;
+        return problems.Count == 0 ? null : string.Join(' ', problems);
     }
 
-    /// <summary>Names this folder's set of tasks (computers using the same name sync together).</summary>
+    private static string MaybeMade(ISyncProvider provider, string library) =>
+        $"This computer's tasks may still be in {provider.Name}: GitHub never said whether it made the gist One Thing asked for, or whether there is one. To find it (\"{GistRemote.DescriptionPrefix}{library}\") and take them out, turn this sync on, sync once and turn it off again.";
+
+    private static string UnknownSpot(ISyncProvider provider, string library) =>
+        $"Couldn't take this computer's tasks out of {provider.Name}: One Thing doesn't know which gist it was, or whether there is one. If you see one named \"{GistRemote.DescriptionPrefix}{library}\" that you don't use, delete it on GitHub.";
+
+    private void Retired(Retiring done)
+    {
+        lock (_settingsLock)
+        {
+            SaveSetting("retiring", Write(Pending().Where(r => r != done)));
+        }
+    }
+
+    private void Replace(Retiring old, Retiring found)
+    {
+        lock (_settingsLock)
+        {
+            SaveSetting("retiring", Write(Pending().Select(r => r == old ? found : r)));
+        }
+    }
+
+    /// <summary>
+    /// Names this folder's set of tasks (computers using the same name sync together). What this computer put under the old
+    /// name is taken out at the next sync.
+    /// </summary>
     public void SetLibrary(string library)
     {
         var name = CleanLibrary(library);
@@ -260,7 +503,11 @@ public sealed class SyncService : IDisposable
             throw new ArgumentException("Give it a name (letters, digits, spaces).", nameof(library));
         }
 
-        Save("library", name);
+        // Worked out before the name changes: the spot goes with the old one.
+        lock (_settingsLock)
+        {
+            Save(name == Library ? new() { ["library"] = name } : new() { ["library"] = name, ["retiring"] = Retire() });
+        }
     }
 
     /// <summary>Asks the background loop to sync soon.</summary>
@@ -285,7 +532,7 @@ public sealed class SyncService : IDisposable
     public async Task<SyncView> SyncNowAsync(CancellationToken cancellationToken = default)
     {
         // A place this computer stopped writing to, where its snapshot couldn't be taken out yet (even with sync off).
-        var retired = await RetirePendingAsync(cancellationToken).ConfigureAwait(false);
+        var retired = await RetirePendingAsync(false, cancellationToken).ConfigureAwait(false);
         SetProblem(retired);
         List<(ISyncProvider Provider, SyncMode Mode, SyncEngine Engine)> engines;
         try
@@ -639,8 +886,6 @@ public sealed class SyncService : IDisposable
         }
     }
 
-    private void Save(string name, string value) => Save(new Dictionary<string, string> { [name] = value });
-
     /// <summary>Saves without the side effects of a change of settings (no new sync, no cleared problem).</summary>
     private void SaveSetting(string name, string value)
     {
@@ -734,7 +979,13 @@ public sealed class SyncService : IDisposable
         {
             if (!_engines.TryGetValue(provider.Id, out var current) || current.Key != key)
             {
-                // The one it replaces isn't disposed: a sync may still be running through it.
+                // The one it replaces isn't disposed: a sync may still be running through it. One only waiting to start
+                // there writes nothing any more.
+                if (current.Engine is { } replaced)
+                {
+                    replaced.Mode = SyncMode.None;
+                }
+
                 current = (key, new SyncEngine(_vault, provider.CreateRemote(_vault.RootPath, library), StateFor(provider), Path.Combine(_dir, provider.Id + ".lock"), _time));
                 _engines[provider.Id] = current;
             }
@@ -744,7 +995,7 @@ public sealed class SyncService : IDisposable
         }
     }
 
-    private SyncState StateFor(ISyncProvider provider) => new(Path.Combine(_dir, $"{provider.Id}-{Hash(Library)}"), _dir);
+    private SyncState StateFor(ISyncProvider provider, string? library = null) => new(Path.Combine(_dir, $"{provider.Id}-{Hash(library ?? Library)}"), _dir);
 }
 
 /// <summary>Syncs when the app starts, a few seconds after changes settle, and every minute (to pick up other devices' changes).</summary>

@@ -240,6 +240,15 @@ final class PhoneSyncTests: XCTestCase {
         _ = try await phone.syncer.run()
         XCTAssertEqual(github.gists.count, 1, "made on the first publish")
         XCTAssertNotNil(phone.settings.gistId("OneThing"), "remembered")
+
+        // The same token: still remembered. Another one may be another account's, and sync off forgets it too.
+        phone.settings.setToken("t")
+        XCTAssertNotNil(phone.settings.gistId("OneThing"))
+        phone.settings.setToken("another")
+        XCTAssertNil(phone.settings.gistId("OneThing"))
+        phone.settings.setGistId("g1", "OneThing")
+        phone.settings.clear()
+        XCTAssertNil(phone.settings.gistId("OneThing"))
     }
 
     // MARK: Backups and other libraries

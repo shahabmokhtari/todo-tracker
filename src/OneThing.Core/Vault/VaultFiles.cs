@@ -53,6 +53,9 @@ public sealed record VaultProblem(string Path, string Message);
 internal static partial class VaultFiles
 {
     public const string MetaFolder = ".onething";
+
+    /// <summary>The file that says a folder is a copy of the tasks that wasn't finished (the Mac app puts it there): kept for the person, never read as tasks, synced or written to.</summary>
+    public const string UnfinishedCopyMark = ".onething-unfinished-copy";
     public const string AttachmentsFolder = "_attachments";
 
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)

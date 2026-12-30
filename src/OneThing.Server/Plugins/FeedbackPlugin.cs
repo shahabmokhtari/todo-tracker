@@ -62,7 +62,7 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
             var logged = body.DeepClone().AsObject();
             logged.Remove("private");
             LogNotSent(log, settings.RelayUrl, logged);
-            return new Answer(FeedbackOutcome.Sent, null, null, "logged");
+            return new Answer(FeedbackOutcome.Sent, null, "NOT-SENT", "logged");
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.RelayUrl)
@@ -81,8 +81,14 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
                 return new Answer(outcome, status, null, null);
             }
 
-            // Taken: the note is sent whatever the answer says (the ref and status are only shown when they're there).
-            var answer = ReadAnswer(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+            var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var answer = ReadAnswer(text);
+            outcome = Feedback.Classify(status, body["private"]?["contact"] is not null, text);
+            if (outcome == FeedbackOutcome.Retry)
+            {
+                LogNotTheRelay(log, status);
+            }
+
             return new Answer(outcome, status, Text(answer, "ref"), Text(answer, "status"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException && !cancellationToken.IsCancellationRequested)
@@ -112,6 +118,9 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The issues relay answered {Status} to a feedback note.")]
     private static partial void LogRefused(ILogger logger, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Something answered {Status} to a feedback note, but not the issues relay (a Wi-Fi sign-in page?).")]
+    private static partial void LogNotTheRelay(ILogger logger, int status);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't reach the issues relay: {Problem}")]
     private static partial void LogOffline(ILogger logger, string problem);
@@ -164,8 +173,9 @@ public sealed partial class FeedbackPlugin : ITodoPlugin
             var answer = await relay.SendAsync(body, ct).ConfigureAwait(false);
             return answer.Outcome switch
             {
-                FeedbackOutcome.Sent => Results.Json(new { @ref = answer.Ref, status = answer.State }, statusCode: StatusCodes.Status202Accepted),
+                FeedbackOutcome.Sent or FeedbackOutcome.SentNoReply => Results.Json(new { @ref = answer.Ref, status = answer.State, noReply = answer.Outcome == FeedbackOutcome.SentNoReply }, statusCode: StatusCodes.Status202Accepted),
                 FeedbackOutcome.Retry => Results.Problem(Feedback.Texts.Retry, statusCode: StatusCodes.Status503ServiceUnavailable),
+                FeedbackOutcome.Changed => Results.Problem(Feedback.Texts.Changed, statusCode: StatusCodes.Status409Conflict),
                 _ => Results.Problem(Feedback.Texts.Failed, statusCode: StatusCodes.Status422UnprocessableEntity),
             };
         });

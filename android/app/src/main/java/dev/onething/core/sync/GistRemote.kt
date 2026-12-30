@@ -92,6 +92,9 @@ class GistRemote(
         const val MAX_BUNDLE_BYTES = 9 * 1024 * 1024
         private const val API = "https://api.github.com"
 
+        /** GitHub lists at most 3,000 gists (100 a page). */
+        private const val MAX_PAGES = 30
+
         /** The only hosts the token is ever sent to (over https). */
         val TOKEN_HOSTS = setOf("api.github.com", "gist.githubusercontent.com")
     }
@@ -100,12 +103,18 @@ class GistRemote(
     private val contents = HashMap<String, Map<String, String>>()
     private var looked = false
 
+    /** The ETag of the gist when it was last seen to be ours and private (asking again then costs a 304). */
+    private var checkedTag: String? = null
+
     override val identity: String get() = "gist:$description"
 
     override fun forget(device: String) {
         val id = gistId() ?: return
         if (device.length !in 2..64 || !device.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) return
-        ensure(send("PATCH", "/gists/$id", JsonObject(mapOf("files" to JsonObject(mapOf("device-$device.json" to JsonNull))))))
+        checkPrivate(id)
+        val response = send("PATCH", "/gists/$id", JsonObject(mapOf("files" to JsonObject(mapOf("device-$device.json" to JsonNull)))))
+        ensure(response)
+        requireStillPrivate(NetJson.parse(response.text) as? JsonObject)
     }
 
     override fun read(self: String, knownVersion: String?): RemoteSnapshot? {
@@ -115,6 +124,8 @@ class GistRemote(
         if (response.status == 304) return null
         ensure(response)
         val gist = NetJson.parse(response.text) as JsonObject
+        requirePrivate(gist)
+        checkedTag = response.header("ETag")
         val found = mutableListOf<DeviceSnapshot>()
         var partial = false
         contents.clear()
@@ -168,6 +179,7 @@ class GistRemote(
             files[MARKER] = JsonObject(mapOf("content" to JsonPrimitive(MARKER_TEXT)))
             send("POST", "/gists", JsonObject(linkedMapOf("description" to JsonPrimitive(description), "public" to JsonPrimitive(false), "files" to JsonObject(files))))
         } else {
+            checkPrivate(id)
             send("PATCH", "/gists/$id", JsonObject(mapOf("files" to JsonObject(files))))
         }
         ensure(response)
@@ -179,6 +191,7 @@ class GistRemote(
                 looked = false
             }
         }
+        requireStillPrivate(gist)
         // Our write is the only change since we read the gist when the version before it is the one we read.
         val history = gist["history"] as? JsonArray
         val before = if (history != null && history.size > 1) NetJson.str((history[1] as? JsonObject)?.get("version")) else null
@@ -234,11 +247,56 @@ class GistRemote(
         val detail = response.text
         val message = when (response.status) {
             401 -> "GitHub didn't accept the sign-in (sign in again, with the gist scope)."
-            404 -> "The sync gist wasn't found (was it deleted?)."
+            404 -> "Sync is paused: your sync gist wasn't found on GitHub (was it deleted?). Turn sync off and on again to start over."
             403, 429 -> "GitHub is limiting requests right now; sync tries again later."
             else -> "GitHub answered ${response.status}: ${detail.take(200)}"
         }
         throw GitHubException(message, response.status)
+    }
+
+    /**
+     * Asked right before every write: the gist is still the sync gist, and still private (it can be made public on
+     * github.com at any time). Otherwise nothing is sent.
+     */
+    private fun checkPrivate(id: String) {
+        val tag = checkedTag
+        val response = send("GET", "/gists/$id", null, tag?.let { mapOf("If-None-Match" to it) } ?: emptyMap())
+        if (tag != null && response.status == 304) return
+        ensure(response)
+        requirePrivate(NetJson.parse(response.text) as? JsonObject)
+        checkedTag = response.header("ETag")
+    }
+
+    private fun isOurs(gist: JsonObject): Boolean =
+        Net.equalsCi(NetJson.str(gist["description"]), description) && (gist["files"] as? JsonObject)?.get(MARKER).let { it != null && it !is JsonNull }
+
+    /** Throws unless GitHub says this is the sync gist and that it's private. */
+    private fun requirePrivate(gist: JsonObject?) {
+        val isPublic = gist?.let { NetJson.bool(it["public"]) }
+        if (gist != null && isPublic == false && isOurs(gist)) return
+        looked = false
+        checkedTag = null
+        if (isPublic == true) {
+            throw IOException("Sync is paused: your sync gist on GitHub is public, not private, so anyone could read it. Delete that gist on GitHub, then turn sync off and on again to start over with a private one.")
+        }
+        throw IOException("Sync is paused: One Thing couldn't make sure that your sync gist on GitHub is private. Nothing was sent; it tries again later.")
+    }
+
+    /**
+     * Looked at again in GitHub's answer to a write: GitHub can't be told to write only if the gist is still private, so
+     * one made public in the moment since the check is said here (what was written can't be taken back).
+     */
+    private fun requireStillPrivate(gist: JsonObject?) {
+        val isPublic = gist?.let { NetJson.bool(it["public"]) }
+        if (isPublic == false) return
+        checkedTag = null
+        throw IOException(
+            if (isPublic == true) {
+                "Sync is paused: your sync gist on GitHub became public while One Thing was writing to it, so anyone may have read your tasks there. Delete that gist on GitHub, then turn sync off and on again to start over with a private one."
+            } else {
+                "Sync is paused: One Thing couldn't make sure that your sync gist on GitHub stayed private while it was writing to it. Look at it on GitHub; sync tries again later."
+            },
+        )
     }
 
     /**
@@ -249,24 +307,32 @@ class GistRemote(
     private fun gistId(): String? {
         val known = loadId()?.takeIf { it.isNotEmpty() }
         if (known != null && looked) return known
-        val found = mutableListOf<Pair<String, String>>()
-        for (page in 1..5) {
+        // Only gists this account has are listed, so one remembered from another account is never used.
+        val found = mutableListOf<Triple<String, String, JsonObject>>()
+        for (page in 1..MAX_PAGES) {
             val response = send("GET", "/gists?per_page=100&page=$page", null)
             ensure(response)
             val gists = NetJson.parse(response.text) as JsonArray
             for (gist in gists) {
                 val o = gist as? JsonObject ?: continue
-                val files = o["files"] as? JsonObject
                 val id = NetJson.str(o["id"])
-                if (Net.equalsCi(NetJson.str(o["description"]), description) && files?.get(MARKER).let { it != null && it !is JsonNull } && id != null) {
-                    found.add(id to (NetJson.str(o["created_at"]) ?: ""))
-                }
+                if (isOurs(o) && id != null) found.add(Triple(id, NetJson.str(o["created_at"]) ?: "", o))
             }
             if (gists.size < 100) break
         }
+        // The remembered one has to be there and private. Another of the same name never stands in for it: that's for the
+        // person to choose, by starting over.
+        if (known != null) {
+            val mine = found.firstOrNull { it.first == known } ?: throw IOException("Sync is paused: your sync gist isn't in this GitHub account (was it deleted, or are you signed in to another account?). Turn sync off and on again to start over.")
+            requirePrivate(mine.third)
+        }
+        if (found.isEmpty()) {
+            looked = true
+            return null
+        }
+        val (oldest, _, listed) = found.sortedWith(compareBy<Triple<String, String, JsonObject>, String>(Net.ordinal) { it.second }.thenBy(Net.ordinal) { it.first }).first()
+        requirePrivate(listed)
         looked = true
-        if (found.isEmpty()) return known
-        val oldest = found.sortedWith(compareBy<Pair<String, String>, String>(Net.ordinal) { it.second }.thenBy(Net.ordinal) { it.first }).first().first
         if (oldest != known) saveId(oldest)
         return oldest
     }
