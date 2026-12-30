@@ -3,6 +3,11 @@
 What changed in each release of One Thing, newest first. A release is a `v*` tag; the Release workflow publishes
 the apps it builds and copies the matching section below into the GitHub Release.
 
+## [Unreleased]
+
+- **Android TV and Google TV:** the Android app now runs on TVs, with the Apple TV's screens (Now, Board, Done, Sync):
+  one thing now, in big type, and a focus timer you run from the remote.
+
 ## [2.0.0]
 
 The first public release. One Thing always shows **one thing to do now**, keeps deferred work out of sight until

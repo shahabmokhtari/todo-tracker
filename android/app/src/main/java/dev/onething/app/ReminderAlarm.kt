@@ -167,7 +167,7 @@ object ReminderAlarm {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         alarms.cancel(pending)
-        if (at == null) return
+        if (at == null || isTv(context)) return
         if (FocusAlarm.exactAllowed(context)) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), pending)
         } else {
@@ -180,6 +180,8 @@ object ReminderAlarm {
 
     /** Whether the phone shows reminders now (notifications on for the app and its reminders). */
     fun canNotify(context: Context): Boolean {
+        // A TV shows a reminder on its Now screen, and leaves telling it to the phone (telling it marks it as told).
+        if (isTv(context)) return false
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {

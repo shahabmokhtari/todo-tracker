@@ -11,6 +11,10 @@
     <!-- To set the reminders and the focus timer's alarms again after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- One app for phones, tablets and TVs (Android TV, Google TV): none of these is needed to install it. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -36,6 +40,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="onething" />
+            </intent-filter>
+        </activity>
+        <!-- Android TV and Google TV: the one thing now, run with the remote (the TV's home screen lists this one). -->
+        <activity
+            android:name=".app.tv.TvActivity"
+            android:banner="@drawable/tv_banner"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.OneThing.Tv">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
         <receiver android:name=".app.FocusAlarmReceiver" android:exported="false" />
