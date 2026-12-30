@@ -19,6 +19,7 @@ it's due, and lets AI agents read and change your list. Your tasks are markdown 
 - **Android:** a native app with Today, Board, Tasks, Plan, Done and Reports, reminder notifications and widgets.
   On tablets it has a side rail and a two-column Today.
 - **Apple TV:** one thing now, in big type, with a focus timer you run from the remote.
+- **Android TV and Google TV:** the Android app runs on TVs too, with the Apple TV's screens (Now, Board, Done, Sync).
 - **Web and browser:** the web app in any browser, and a side panel extension for Edge, Chrome and Safari.
 - **Linux:** a tray app that runs everything, with the full app in a window.
 

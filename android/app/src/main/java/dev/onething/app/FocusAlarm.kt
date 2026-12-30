@@ -56,6 +56,8 @@ object FocusAlarm {
 
     /** Posts "Focus session done" or "Break is over" for the phase that ended [at] (once per end, marked once it's posted). */
     fun notify(context: Context, end: PhaseEnd) {
+        // A TV has the timer on its screen, and nobody to notify.
+        if (isTv(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getLong(LAST, 0L) == end.at.toEpochMilli()) return
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return

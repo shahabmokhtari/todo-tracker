@@ -22,7 +22,7 @@ Mac app have native ports of the core rules.
 | `src/OneThing.Windows` | The WPF sidebar (AppBar docking, toasts, hotkey, app window with WebView2) | Windows |
 | `src/OneThing.Tray` | The Avalonia tray app for Linux (and macOS) | any OS |
 | `apple/` | Swift core port, SwiftUI app for macOS and iOS, the Apple TV app (`apple/TV`, logic in `OneThingKit/Sources/OneThingTV`) (XcodeGen) | macOS CI only |
-| `android/` | Kotlin core port and Jetpack Compose app | JDK 17 + Android SDK |
+| `android/` | Kotlin core port and Jetpack Compose app, for phones, tablets and TVs (the TV screens and their logic in `app/tv`) | JDK 17 + Android SDK |
 | `extension/` | Edge/Chrome/Safari side panel extension | any OS |
 | `integrations/` | Claude Desktop extension, Claude Code / Copilot CLI plugin and skill, VS Code sample | — |
 | `tests/` | xUnit v3 tests per project, `web/` (node:test), `e2e/` (Playwright), `system/` (Windows UI Automation), `fixtures/` (shared by C#, Swift and Kotlin) | |
@@ -59,6 +59,8 @@ The solution includes the Windows app, so on Linux and macOS build and test the 
   with `adb shell am start -n dev.onething/.app.MainActivity --ez demo true` shows a made-up board (`DemoBoard`, in a
   folder of its own, never your tasks; a banner says so, and opening the app again without the extra leaves it), for
   screenshots;
+  on an Android TV emulator (`system-images;android-34;android-tv;arm64-v8a` or `x86`) start `dev.onething/.app.tv.TvActivity` the
+  same way and drive it with `adb shell input keyevent` (`KEYCODE_DPAD_*`, `KEYCODE_MEDIA_PLAY_PAUSE`);
   `adb shell date @<seconds>` (as root) moves its clock to reach a break quickly.
 
 CI (`.github/workflows/ci.yml`) runs seven jobs on every PR: Linux (core, server, CLI, view models, coverage), Linux

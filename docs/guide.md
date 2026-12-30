@@ -514,6 +514,38 @@ seconds after a change and every minute while it's open. The token stays in the 
 forgets it. If tvOS clears the TV's copy to make room, the TV simply joins again and brings everything back in: the
 tasks live on your other devices, so nothing is lost.
 
+## Android TV and Google TV
+
+The Android app runs on TVs too (Android TV, Google TV): it's the same app, and on a TV it opens the living-room screens
+the [Apple TV](#apple-tv) has, with the same four tabs: **Now**, **Board**, **Done** and **Sync**. It's in the TV's
+list of apps as **One Thing**.
+
+With the remote:
+
+* **Select** on the task marks it done. It asks first (**Mark done** or **Not yet**; a task with open subtasks asks
+  whether to mark them done too); then a short celebration plays and the next thing comes up.
+* **Down** goes to the focus timer's button and to Up next; select a task there to read it, and mark it done from there.
+  Tasks opened from the Board or Done are for reading.
+* **Play/Pause** on the **Now** tab starts a focus session on the task shown, pauses it, and carries on. With a task from
+  there open to read, it does the same for that task. Many Google TV remotes don't have that button: the one on the
+  screen, just above Up next, does the same.
+* **Up** goes to the tabs; moving along them shows each one.
+* **Back** closes a task's details, then takes you to the tabs, then out of the app.
+
+The TV doesn't notify you: a reminder that went off shows on the task, and your phone tells you about it.
+
+### Set up sync on an Android TV
+
+1. Open the **Sync** tab. Scan the code with your phone: it opens GitHub's page to make a token that can only use
+   gists. Make one (or use the token your phone already syncs with).
+2. Select **GitHub token** and type it. If your phone is the TV's remote (the Google TV app), you can paste it from the
+   phone's keyboard.
+3. Leave **Library** as **OneThing** unless your other devices use another name, and choose **Connect**.
+
+The first sync brings everything in before anything of the TV goes out. Then it syncs when you open the app, a few
+seconds after a change, every minute while it's open, and every 15 minutes or so when it's closed. The token is kept
+encrypted on the TV; **Turn off sync** forgets it, and the tasks stay.
+
 ## The server on its own, and the Apple apps from source
 
 ```bash

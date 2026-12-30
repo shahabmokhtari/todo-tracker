@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The TV's background (TvBrand.night). -->
+    <color name="tv_night">#FF0B0A1F</color>
+</resources>

@@ -156,6 +156,52 @@ def android():
     (res / "drawable/ic_launcher_monochrome.xml").write_text(vector("#FFFFFFFF", "#FFFFFFFF", mono=True))
 
 
+def tv_banner():
+    """What an Android TV's home screen shows for the app (320x180 dp): the gradient, the mark, and the name in letters
+    drawn here (round strokes, so no font is needed)."""
+    k = 0.135  # the mark's 1024 grid
+    ox, oy = 28 - 212 * k, 90 - 511 * k
+
+    def shapes(dot, bar):
+        (cx, cy, r), (x, y, w, h) = dot, bar
+        rr = h / 2 * k
+        return (
+            f"M{ox + (cx - r) * k:.2f},{oy + cy * k:.2f} a{r * k:.2f},{r * k:.2f} 0 1,0 {2 * r * k:.2f},0 a{r * k:.2f},{r * k:.2f} 0 1,0 {-2 * r * k:.2f},0z "
+            f"M{ox + (x + h / 2) * k:.2f},{oy + y * k:.2f} h{(w - h) * k:.2f} a{rr:.2f},{rr:.2f} 0 0,1 0,{2 * rr:.2f} h{-(w - h) * k:.2f} a{rr:.2f},{rr:.2f} 0 0,1 0,{-2 * rr:.2f}z"
+        )
+
+    def fill(path, alpha):
+        return f'\n    <path\n        android:pathData="{path}"\n        android:fillColor="#FFFFFFFF"\n        android:fillAlpha="{alpha:.2f}" />'
+
+    def letter_n(x, base):
+        return f"M{x},{base} v-20 M{x},{base - 11} a9,9 0 0,1 18,0 v11"
+
+    one, thing = 80, 128  # the two lines the letters stand on
+    letters = " ".join([
+        f"M129,{one - 16} a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0z",
+        letter_n(173, one),
+        f"M202,{one - 11} h20 a10,10 0 1,0 -3.5,8",
+        f"M129,{thing - 32} h26 M142,{thing - 32} v32",
+        f"M166,{thing} v-34 M166,{thing - 11} a9,9 0 0,1 18,0 v11",
+        f"M196,{thing} v-20 M196,{thing - 30} v0.01",
+        letter_n(208, thing),
+        f"M256,{thing - 10} a10,10 0 1,0 -20,0 a10,10 0 1,0 20,0z M256,{thing - 20} v21 a10,10 0 0,1 -18,6",
+    ])
+    stops = "".join(f'\n                <item android:offset="{o}" android:color="#FF{c[1:].upper()}" />' for o, c in STOPS)
+    body = fill(shapes(NOW_DOT, NOW_BAR), 1) + "".join(fill(shapes(dot, bar), o) for dot, bar, o in LATER)
+    (ROOT / "android/app/src/main/res/drawable/tv_banner.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<!-- The app on an Android TV's home screen: the mark and the name. Drawn by build/icons.py. -->\n"
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:aapt="http://schemas.android.com/aapt"\n    xmlns:tools="http://schemas.android.com/tools"\n'
+        '    tools:ignore="VectorRaster"\n    android:width="320dp"\n    android:height="180dp"\n    android:viewportWidth="320"\n    android:viewportHeight="180">\n'
+        '    <path android:pathData="M0,0 L320,0 L320,180 L0,180 Z">\n        <aapt:attr name="android:fillColor">\n'
+        '            <gradient\n                android:type="linear"\n                android:startX="0"\n                android:startY="0"\n'
+        f'                android:endX="320"\n                android:endY="180">{stops}\n            </gradient>\n        </aapt:attr>\n    </path>{body}\n'
+        f'    <path\n        android:pathData="{letters}"\n        android:strokeColor="#FFFFFFFF"\n        android:strokeWidth="5"\n'
+        '        android:strokeLineCap="round"\n        android:strokeLineJoin="round" />\n</vector>\n'
+    )
+
+
 def windows():
     img = png(mac(), 256)
     (ROOT / "src/OneThing.Windows/Assets").mkdir(parents=True, exist_ok=True)
@@ -276,6 +322,7 @@ if __name__ == "__main__":
     apple()
     tvos()
     android()
+    tv_banner()
     windows()
     web()
     play()

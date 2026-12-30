@@ -137,6 +137,12 @@ were deleted. Its old copy in the gist is its own, so it's simply replaced: no e
 "(from …)" copies. A change made on the TV syncs when you press Home, in the little time tvOS gives the app; one that
 hadn't synced yet when tvOS cleared the cache is the most it can lose.
 
+## Android TV
+
+An Android TV or Google TV runs the Android app, so it syncs as an Android phone does, through a gist
+([guide](guide.md#set-up-sync-on-an-android-tv)). It keeps its tasks folder in the app's storage, which Android doesn't
+clear.
+
 ## Safety
 
 * Only files inside the tasks folder's own folders sync; never `AGENTS.md`, hidden folders (`.obsidian`, `.git`,

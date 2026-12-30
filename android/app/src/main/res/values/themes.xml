@@ -4,4 +4,8 @@
     <style name="Theme.OneThing" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
     </style>
+    <!-- The TV is always dark. -->
+    <style name="Theme.OneThing.Tv" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tv_night</item>
+    </style>
 </resources>

@@ -230,16 +230,21 @@ private fun AllClear() {
     }
 }
 
-@Composable
-private fun Header(vm: BoardViewModel, onSettings: () -> Unit, onSearch: () -> Unit, onFeedback: () -> Unit) {
-    // The view model's clock (it moves every second), so the greeting changes when the day part does.
-    val hour = vm.now.atZone(ZoneId.systemDefault()).hour
-    val greeting = when {
+/** "Good morning" and the like, by the hour. */
+internal fun greetingAt(at: Instant, zone: ZoneId): String {
+    val hour = at.atZone(zone).hour
+    return when {
         hour < 5 -> "Still up?"
         hour < 12 -> "Good morning"
         hour < 18 -> "Good afternoon"
         else -> "Good evening"
     }
+}
+
+@Composable
+private fun Header(vm: BoardViewModel, onSettings: () -> Unit, onSearch: () -> Unit, onFeedback: () -> Unit) {
+    // The view model's clock (it moves every second), so the greeting changes when the day part does.
+    val greeting = greetingAt(vm.now, ZoneId.systemDefault())
     val count = vm.dashboard.now.size
     Row(Modifier.padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {

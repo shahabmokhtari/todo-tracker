@@ -517,6 +517,9 @@ class BoardViewModel(application: Application, private val savedState: SavedStat
     /** How long the focus timer's current phase lasts in all. */
     fun focusTotal(): java.time.Duration = board.pomodoro.settings.durationOf(board.pomodoro.phase)
 
+    /** The focus timer itself (the TV's remote decides what a press does from it). */
+    val focusTimer: dev.onething.core.PomodoroTimer get() = board.pomodoro
+
     /** What "Start next focus" picks up (null: no task). */
     val nextFocusTitle: String? get() = (board.nextFocusItem() ?: dashboard.focus?.item)?.title
 
@@ -599,6 +602,9 @@ class BoardViewModel(application: Application, private val savedState: SavedStat
     /** Whether the tasks folder is open (until then the board shown is a placeholder: a task can't be found yet). */
     val loaded: Boolean get() = opened != null
 
+    /** Why the tasks can't be shown (their folder couldn't be opened), or null. */
+    val openProblem: String? get() = opened?.takeIf { it.store == null }?.problem
+
     /**
      * Another task a link or a notification asks to open while one is open: the open one saves what's typed first (or
      * asks), then switches.
@@ -653,12 +659,12 @@ class BoardViewModel(application: Application, private val savedState: SavedStat
         }
     }
 
-    /** Done, with a way back (a mis-tap shouldn't lose a task). */
-    fun complete(id: UUID) {
-        val title = titleOf(id) ?: return
-        if (change(null) { b, now -> b.complete(id, now = now) }) {
-            undoable = Undoable("Done: $title") { change(null) { b, now -> b.reopen(id, now = now) } }
-        }
+    /** Done, with a way back (a mis-tap shouldn't lose a task). False (with why in [status]) when the board refused it. */
+    fun complete(id: UUID): Boolean {
+        val title = titleOf(id) ?: return false
+        if (!change(null) { b, now -> b.complete(id, now = now) }) return false
+        undoable = Undoable("Done: $title") { change(null) { b, now -> b.reopen(id, now = now) } }
+        return true
     }
 
     /** The quick snooze choices right now (the same in every app). */

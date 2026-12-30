@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
+import dev.onething.app.tv.TvActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -25,6 +26,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // On a TV the TV's screens open instead (a onething:// link, or a launcher that lists phone apps).
+        if (isTv(this)) {
+            startActivity(TvActivity.from(this, intent))
+            finish()
+            return
+        }
         enableEdgeToEdge()
         // When a focus session or break ends with the app closed, the phone says so.
         // (Not for the demo board's made-up timer.)
@@ -44,8 +51,7 @@ class MainActivity : ComponentActivity() {
         }
         // Started by a onething://task/<id> link (not again after rotation, nor when reopened from Recents, which
         // hands back the old link).
-        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState == null && !fromHistory) vm.openLink(intent?.dataString)
+        if (savedInstanceState == null && !intent.isFromHistory) vm.openLink(intent?.dataString)
         // The clocks, the lists and sync move on only while the app is on screen (WorkManager syncs when it isn't).
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.whileOnScreen() } }
     }
@@ -94,6 +100,9 @@ class MainActivity : ComponentActivity() {
         vm.appVisible = false
     }
 }
+
+/** Opened again from Recents, which hands back the old link. */
+internal val Intent?.isFromHistory: Boolean get() = (this?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 
 /** The first start of this version, while the old board file moves into the tasks folder (a moment). */
 @Composable
