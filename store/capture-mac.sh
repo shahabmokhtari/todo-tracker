@@ -2,7 +2,8 @@
 # Captures the Mac store screenshots (2880×1800) from a Debug build showing the made-up demo board: never your tasks.
 # The demo runs beside an installed One Thing without touching it: its theme and window size are launch arguments, and
 # the main window's saved size is put back afterwards, also when something fails. Needs xcodegen, a Retina screen and
-# Screen Recording for the terminal. Then: store/frame.py
+# Screen Recording for the terminal. Set DEMO_TZ to a time zone where it's morning (DEMO_TZ=Asia/Dubai) when it isn't
+# here, so Today doesn't say "Good evening". Then: store/frame.py
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,7 +34,7 @@ screen=$(swift -e 'import AppKit; let f = NSScreen.main!.visibleFrame; print(Int
 
 shot() { # name view theme open
   pkill -f "$work/dd/" 2>/dev/null || true; sleep 2
-  open -n -F --env ONETHING_DEMO=1 --env ONETHING_FEEDBACK_SEND=0 --env ONETHING_VIEW="$2" --env ONETHING_OPEN="$4" "$app" \
+  open -n -F --env ONETHING_DEMO=1 ${DEMO_TZ:+--env "TZ=$DEMO_TZ"} --env ONETHING_FEEDBACK_SEND=0 --env ONETHING_VIEW="$2" --env ONETHING_OPEN="$4" "$app" \
     --args -theme "$3" -ApplePersistenceIgnoreState YES -NSQuitAlwaysKeepsWindows NO -"$key" "100 40 1440 900 $screen"
   sleep 7
   local pid win size
