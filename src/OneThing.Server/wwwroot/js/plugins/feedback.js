@@ -114,6 +114,12 @@ export async function openFeedback(host, source = 'button') {
     send.disabled = sending || !cleanMessage(message.value) || messageLength(message.value) > MAX_MESSAGE;
   };
   message.addEventListener('input', update);
+  contact.addEventListener('input', () => {
+    if (!contact.hasAttribute('aria-invalid')) return;
+    contact.removeAttribute('aria-invalid');
+    status.textContent = '';
+    status.classList.remove('error');
+  });
 
   const form = h('form', { class: 'feedback', novalidate: true },
     h('p', { class: 'muted' }, 'Found a bug, or have an idea? Tell us: every note is read.'),
@@ -138,7 +144,6 @@ export async function openFeedback(host, source = 'button') {
       contact.focus();
       return;
     }
-    contact.removeAttribute('aria-invalid');
     sending = true;
     update();
     status.textContent = 'Sending…';
@@ -149,7 +154,7 @@ export async function openFeedback(host, source = 'button') {
     let outcome;
     try {
       const answer = await host.post('/api/plugins/feedback', {
-        kind, message: message.value, contact: contact.value, clientID, source,
+        kind, message: message.value, publicContact: cleanContact(contact.value), clientID, source,
         language: navigator.language || null, screen: `${window.screen.width}x${window.screen.height}`,
       });
       outcome = outcomeOf(answer);

@@ -13,7 +13,9 @@ using OneThing.Core;
 namespace OneThing.Server.Plugins;
 
 /// <summary>A note from the web app's feedback sheet (the server adds the app version and the OS).</summary>
-public sealed record FeedbackRequest(string? Kind, string? Message, string? Contact, string? ClientId, string? Source, string? Language = null, string? Screen = null);
+/// <param name="PublicContact">The email, from a sheet that said it will be public.</param>
+/// <param name="Contact">The email from a page opened before an update, which said it stays private: never sent.</param>
+public sealed record FeedbackRequest(string? Kind, string? Message, string? PublicContact, string? ClientId, string? Source, string? Language = null, string? Screen = null, string? Contact = null);
 
 /// <summary>Where feedback goes, and whether it really goes.</summary>
 /// <param name="Send">Off in debug builds (the note is logged instead) unless <c>ONETHING_FEEDBACK_SEND=1</c>.</param>
@@ -164,14 +166,19 @@ public sealed partial class FeedbackPlugin : ITodoPlugin
                 return Results.Problem("Close the feedback window and open it again.", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            if (!Feedback.IsContactOk(request.Contact))
+            if (Feedback.CleanContact(request.Contact).Length > 0)
+            {
+                return Results.Problem("One Thing was updated: reload this page, then send your note again. Your email would now be public.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (!Feedback.IsContactOk(request.PublicContact))
             {
                 return Results.Problem(Feedback.Texts.BadContact, statusCode: StatusCodes.Status400BadRequest);
             }
 
             var device = new FeedbackDevice(Feedback.ThisPlatform(), McpInfo.Version, null, Feedback.ThisOs(),
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(), Coarse(request.Language), Coarse(request.Screen));
-            if (Feedback.Body(new FeedbackDraft(request.Kind!, request.Message, request.Contact, request.Source, request.ClientId!), device) is not { } body)
+            if (Feedback.Body(new FeedbackDraft(request.Kind!, request.Message, request.PublicContact, request.Source, request.ClientId!), device) is not { } body)
             {
                 return Results.Problem("Write a few words first.", statusCode: StatusCodes.Status400BadRequest);
             }

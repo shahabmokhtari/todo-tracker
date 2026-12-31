@@ -20,7 +20,7 @@ public sealed class FeedbackApiTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
     private static object Note(string clientId, string message = "The timer stops when I lock the screen.", string? contact = null) =>
-        new { kind = "bug", message, contact, clientID = clientId, source = "button", language = "en-US", screen = "1920x1080" };
+        new { kind = "bug", message, publicContact = contact, clientID = clientId, source = "button", language = "en-US", screen = "1920x1080" };
 
     /// <summary>The owner's session: opened from a link the app made itself (as the sidebar and the tray do).</summary>
     private async Task<HttpClient> AppClientAsync()
@@ -131,6 +131,27 @@ public sealed class FeedbackApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(Feedback.Texts.BadContact, (await response.Content.ReadFromJsonAsync<JsonNode>())!["detail"]!.GetValue<string>());
+        Assert.Empty(_server.Relay.Requests);
+    }
+
+    [Fact]
+    public async Task A_reload_after_an_update_gets_the_new_sheet()
+    {
+        using var app = await AppClientAsync();
+        using var response = await app.GetAsync(new Uri("/js/plugins/feedback.js", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoCache);
+    }
+
+    [Fact]
+    public async Task An_email_from_a_page_that_said_it_stays_private_is_never_posted()
+    {
+        using var app = await AppClientAsync();
+
+        using var response = await app.PostAsJsonAsync("/api/plugins/feedback", new { kind = "bug", message = "Hi", contact = "me@example.com", clientID = Guid.NewGuid().ToString(), source = "button" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(_server.Relay.Requests);
     }
 

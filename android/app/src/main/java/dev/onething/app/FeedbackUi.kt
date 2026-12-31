@@ -146,10 +146,13 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
             Text(Feedback.PUBLIC_NOTICE, style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = contact,
-                onValueChange = { contact = it },
+                onValueChange = {
+                    contact = it
+                    if (problem == Feedback.BAD_CONTACT_TEXT) problem = null
+                },
                 label = { Text("Email (optional)") },
                 supportingText = { Text(Feedback.CONTACT_HINT, color = MaterialTheme.colorScheme.onSurface) },
-                isError = problem == Feedback.BAD_CONTACT_TEXT && !Feedback.isContactOk(contact),
+                isError = problem == Feedback.BAD_CONTACT_TEXT,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth(),

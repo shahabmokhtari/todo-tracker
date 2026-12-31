@@ -103,6 +103,8 @@ test('Send feedback: an email that isn’t one is asked about before anything is
   expect(received).toHaveLength(0);
 
   await email.fill('');
+  await expect(sheet.locator('.feedback-status')).toBeEmpty();
+  await expect(email).not.toHaveAttribute('aria-invalid');
   await sheet.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#toast')).toContainText('Thanks — we read every note.');
   expect(received).toHaveLength(1);

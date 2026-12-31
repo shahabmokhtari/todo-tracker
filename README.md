@@ -192,7 +192,8 @@ rebinding) and a 256-bit token, and never puts the token in a URL. Phones don't 
 through iCloud Drive or a GitHub gist. There's no account and no telemetry: the app only
 talks to the services you switch on (sync, connectors, an AI model you add). **Send feedback** sends a note only when
 you press Send: your words, an email if you add one, and the app version, your system and its version, device
-model, language and screen size, never your tasks ([privacy](docs/privacy.md)). Details: [product spec › Security](docs/product-spec.md#8-security-local-server).
+model, language and screen size, never your tasks. Your note, and your email if you add one, are posted on GitHub for
+anyone to read ([privacy](docs/privacy.md)). Details: [product spec › Security](docs/product-spec.md#8-security-local-server).
 
 ## Contributing
 

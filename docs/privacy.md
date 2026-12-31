@@ -58,7 +58,7 @@ the phone and Mac apps send it themselves. None of them use a GitHub account or 
 
 What it's used for: support (reading your note and, if you gave an email, replying) and making the app work better.
 It's not used for tracking or advertising. The note isn't tied to an account or an id; if you type your email, it's
-kept with that note and those facts, so together they can say who you are.
+posted with that note, so together they can say who you are.
 
 Don't want it at all? Nothing is sent unless you write a note and press **Send**. On the web and desktop apps you can
 also turn off **Send feedback** in **Settings › Extras**, which takes it out of every window. On a phone, **Shake to
