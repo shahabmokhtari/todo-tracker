@@ -27,14 +27,15 @@ object Feedback {
     const val COUNTER_FROM = 200
 
     const val SENT_TEXT = "Thanks — we read every note."
-    const val SENT_NO_REPLY_TEXT = "Thanks — we read every note. We couldn’t keep your email, so we can’t reply."
     const val RETRY_TEXT = "Couldn’t send — check your connection and try again."
     const val CHANGED_TEXT = "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note."
     const val FAILED_TEXT = "Couldn’t send your note: something went wrong on our side. Please try again later."
+    /** Said before anything is sent: the relay would refuse the whole note over it. */
+    const val BAD_CONTACT_TEXT = "That email doesn’t look right. Fix it, or leave it empty: you don’t need one."
     /** Shown with the note, before Send: what becomes public. */
-    const val PUBLIC_NOTICE = "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private."
-    const val FINE_PRINT = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub."
-    const val CONTACT_HINT = "Only if you’d like a reply. It isn’t posted on GitHub."
+    const val PUBLIC_NOTICE = "Your note will be public, and so will your email if you add one: they’re posted on GitHub, where anyone can read them, with the kind of note, the app version, your platform and how you opened this sheet. Leave out anything private."
+    const val FINE_PRINT = "We also get your OS version, device model, language and screen size. Those aren’t posted on GitHub."
+    const val CONTACT_HINT = "You don’t need to add one. Only if you’d like a reply: anyone will be able to see it on GitHub."
 
     /** What the note is about: its id (in the label) and what the sheet and the title say. */
     enum class Kind(val id: String, val label: String) {
@@ -52,10 +53,9 @@ object Feedback {
     val SOURCES = listOf("button", "shake", "page", "qr")
 
     /**
-     * SENT_NO_REPLY: filed, but the email that came with it wasn't kept. CHANGED: the relay has another note with this id
-     * (an earlier try did arrive); the draft stays, for a new id.
+     * CHANGED: the relay has another note with this id (an earlier try did arrive); the draft stays, for a new id.
      */
-    enum class Outcome { SENT, SENT_NO_REPLY, RETRY, CHANGED, FAILED }
+    enum class Outcome { SENT, RETRY, CHANGED, FAILED }
 
     /** What the person wrote, as the sheet has it (the id stays while the same note is sent again: [clientId]). */
     data class Draft(val kind: Kind, val message: String, val contact: String?, val source: String, val clientId: String)
@@ -88,13 +88,16 @@ object Feedback {
     /** How long the address for a reply can be. */
     const val MAX_CONTACT = 200
 
-    /** The address for a reply as sent: every control character removed, trimmed, cut to [MAX_CONTACT] code points, trimmed again. */
-    fun cleanContact(text: String?): String {
-        val kept = StringBuilder()
-        text.orEmpty().codePoints().forEach { cp -> if (Character.getType(cp) != Character.CONTROL.toInt()) kept.appendCodePoint(cp) }
-        val trimmed = kept.toString().trim()
-        if (trimmed.codePointCount(0, trimmed.length) <= MAX_CONTACT) return trimmed
-        return trimmed.substring(0, trimmed.offsetByCodePoints(0, MAX_CONTACT)).trim()
+    /** The address for a reply as sent: every control character removed, trimmed; never cut (that's another address). */
+    fun cleanContact(text: String?): String = text.orEmpty().filterNot { Character.isISOControl(it) }.trim()
+
+    /** What the relay takes for an address (it refuses the whole note over anything else), without invisible characters. */
+    private val ADDRESS = "[^\\s\\p{Z}\\p{Cc}\\p{Cf}@<>()\\[\\]\\\\,;:\"`]".let { c -> Regex("$c+@$c+\\.${c.dropLast(1)}.]{2,}") }
+
+    /** Whether the email can go with the note: none at all (it's optional), or one that looks like an address. */
+    fun isContactOk(text: String?): Boolean {
+        val contact = cleanContact(text)
+        return contact.isEmpty() || (contact.length <= MAX_CONTACT && ADDRESS.matches(contact))
     }
 
     /** How long the message is, as the relay counts it (code points). */
@@ -115,8 +118,8 @@ object Feedback {
 
     /**
      * The request body (keys in the relay's order), or null when there's nothing to send. The relay posts everything at
-     * the top level on GitHub, for anyone to read: the email and the device facts go only in "private", which is never
-     * posted (a relay that doesn't know it ignores it).
+     * the top level on GitHub, for anyone to read, the email too (as Reply-to; the sheet says so, and one that isn't an
+     * address stays out). The device facts go only in "private", which is never posted (a relay that doesn't know it ignores it).
      */
     fun body(draft: Draft, device: Device, maxMessage: Int = MAX_MESSAGE): JsonObject? {
         val message = cleanMessage(draft.message, maxMessage)
@@ -127,6 +130,7 @@ object Feedback {
         return buildJsonObject {
             put("message", message)
             put("title", title(draft.kind, device.platform, message))
+            if (contact.isNotEmpty() && isContactOk(contact)) put("contact", contact)
             put("clientID", draft.clientId)
             put("labels", buildJsonArray {
                 add(JsonPrimitive("kind:${draft.kind.id}"))
@@ -139,11 +143,8 @@ object Feedback {
             })
             val facts = listOf("OS" to device.os, "Device" to device.device, "Language" to device.language, "Screen" to device.screen)
                 .filter { !it.second.isNullOrBlank() }
-            if (contact.isNotEmpty() || facts.isNotEmpty()) {
-                put("private", buildJsonObject {
-                    if (contact.isNotEmpty()) put("contact", contact)
-                    if (facts.isNotEmpty()) put("metadata", buildJsonObject { facts.forEach { (key, value) -> put(key, value) } })
-                })
+            if (facts.isNotEmpty()) {
+                put("private", buildJsonObject { put("metadata", buildJsonObject { facts.forEach { (key, value) -> put(key, value) } }) })
             }
         }
     }
@@ -157,22 +158,18 @@ object Feedback {
     }
 
     /**
-     * The same, with what the answer says. Sent only with the relay's "ref": a Wi-Fi's sign-in page answers 200 too. And
-     * for a note that had an email, a reply is only promised when the relay says it kept it ("contact": "kept"): an older
-     * relay takes the note and drops the email without a word.
+     * The same, with what the answer says. Sent only with the relay's "ref": a Wi-Fi's sign-in page answers 200 too.
      */
-    fun classify(status: Int?, gaveContact: Boolean, answer: String): Outcome {
+    fun classify(status: Int?, answer: String): Outcome {
         val outcome = classify(status)
         if (outcome != Outcome.SENT) return outcome
         val said = runCatching { Json.parseToJsonElement(answer) as? JsonObject }.getOrNull()
-        fun text(name: String) = (said?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (text("ref").isNullOrEmpty()) return Outcome.RETRY
-        return if (!gaveContact || text("contact") == "kept") Outcome.SENT else Outcome.SENT_NO_REPLY
+        val ref = (said?.get("ref") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return if (ref.isNullOrEmpty()) Outcome.RETRY else Outcome.SENT
     }
 
     fun text(outcome: Outcome): String = when (outcome) {
         Outcome.SENT -> SENT_TEXT
-        Outcome.SENT_NO_REPLY -> SENT_NO_REPLY_TEXT
         Outcome.RETRY -> RETRY_TEXT
         Outcome.CHANGED -> CHANGED_TEXT
         Outcome.FAILED -> FAILED_TEXT
@@ -233,7 +230,7 @@ class FeedbackClient(
         val body = Feedback.body(draft, device) ?: return Feedback.Outcome.FAILED
         if (!sendForReal) {
             // The reply address and the device facts stay out of the log.
-            log("Feedback (debug build, not sent): POST $url ${JsonObject(body - "private")}")
+            log("Feedback (debug build, not sent): POST $url ${JsonObject(body - "contact" - "private")}")
             return Feedback.Outcome.SENT
         }
         val headers = linkedMapOf("Authorization" to "Bearer ${Feedback.PUBLIC_KEY}", "Content-Type" to "application/json")
@@ -242,6 +239,6 @@ class FeedbackClient(
         } catch (_: IOException) {
             null
         }
-        return Feedback.classify(answer?.status, Feedback.cleanContact(draft.contact).isNotEmpty(), answer?.text.orEmpty())
+        return Feedback.classify(answer?.status, answer?.text.orEmpty())
     }
 }

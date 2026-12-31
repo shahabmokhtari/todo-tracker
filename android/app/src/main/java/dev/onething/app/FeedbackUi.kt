@@ -82,6 +82,11 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
     val canSend = !sending && Feedback.cleanMessage(message).isNotEmpty()
 
     fun send() {
+        // Nothing goes out with an address that isn't one: the relay would refuse the note, and a typo would be public.
+        if (!Feedback.isContactOk(contact)) {
+            problem = Feedback.BAD_CONTACT_TEXT
+            return
+        }
         sending = true
         problem = null
         val key = Feedback.tryKey((Feedback.Kind.of(kind) ?: Feedback.Kind.OTHER).id, message, contact)
@@ -105,7 +110,7 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
             val outcome = withContext(Dispatchers.IO) { client.send(draft, device) }
             sending = false
             if (outcome == Feedback.Outcome.CHANGED) tried = ""
-            if (outcome == Feedback.Outcome.SENT || outcome == Feedback.Outcome.SENT_NO_REPLY) {
+            if (outcome == Feedback.Outcome.SENT) {
                 Toast.makeText(context, Feedback.text(outcome), Toast.LENGTH_LONG).show()
                 onClose()
             } else {
@@ -143,8 +148,8 @@ fun FeedbackSheet(source: String, onClose: () -> Unit) {
                 value = contact,
                 onValueChange = { contact = it },
                 label = { Text("Email (optional)") },
-                placeholder = { Text(Feedback.CONTACT_HINT) },
-                supportingText = { Text(Feedback.CONTACT_HINT) },
+                supportingText = { Text(Feedback.CONTACT_HINT, color = MaterialTheme.colorScheme.onSurface) },
+                isError = problem == Feedback.BAD_CONTACT_TEXT && !Feedback.isContactOk(contact),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth(),

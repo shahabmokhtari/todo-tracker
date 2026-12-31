@@ -10,7 +10,7 @@ public enum Feedback {
     public static let publicKey = "pk_gGPPMjRSsuHaXRdgdXvUevvL"
     /// The longest note, in code points.
     public static let maxMessage = 2000
-    /// The longest reply address, in code points.
+    /// The longest reply address taken (the relay takes 254).
     public static let maxContact = 200
     /// The longest issue title, in code points.
     public static let maxTitle = 256
@@ -19,14 +19,15 @@ public enum Feedback {
 
     // What the sheet says (the same words in every app).
     public static let sentText = "Thanks — we read every note."
-    public static let sentNoReplyText = "Thanks — we read every note. We couldn’t keep your email, so we can’t reply."
     public static let retryText = "Couldn’t send — check your connection and try again."
     public static let changedText = "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note."
     public static let failedText = "Couldn’t send your note: something went wrong on our side. Please try again later."
+    /// Said before anything is sent: the relay would refuse the whole note over it.
+    public static let badContactText = "That email doesn’t look right. Fix it, or leave it empty: you don’t need one."
     /// Shown with the note, before Send: what becomes public.
-    public static let publicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private."
-    public static let finePrint = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub."
-    public static let contactHint = "Only if you’d like a reply. It isn’t posted on GitHub."
+    public static let publicNotice = "Your note will be public, and so will your email if you add one: they’re posted on GitHub, where anyone can read them, with the kind of note, the app version, your platform and how you opened this sheet. Leave out anything private."
+    public static let finePrint = "We also get your OS version, device model, language and screen size. Those aren’t posted on GitHub."
+    public static let contactHint = "You don’t need to add one. Only if you’d like a reply: anyone will be able to see it on GitHub."
 
     /// The note as it's sent: control characters gone (new lines and tabs stay), trimmed, at most
     /// <paramref name="maxMessage"/> code points, trimmed again. Empty: nothing to send.
@@ -40,41 +41,44 @@ public enum Feedback {
         return trim(String(cut))
     }
 
-    /// The reply address as it's sent: every control character gone (new lines and tabs too), trimmed, at most
-    /// `maxContact` code points, trimmed again. Nil when nothing is left.
-    public static func cleanContact(_ text: String?, maxContact: Int = maxContact) -> String? {
+    /// The reply address as it's sent: every control character gone (new lines and tabs too), trimmed; never cut (that's
+    /// another address). Nil when nothing is left.
+    public static func cleanContact(_ text: String?) -> String? {
         guard let text else { return nil }
         var scalars = String.UnicodeScalarView()
         scalars.append(contentsOf: text.unicodeScalars.filter { $0.properties.generalCategory != .control })
-        var clean = trim(String(scalars))
-        if clean.unicodeScalars.count > maxContact {
-            var cut = String.UnicodeScalarView()
-            cut.append(contentsOf: clean.unicodeScalars.prefix(maxContact))
-            clean = trim(String(cut))
-        }
-        return clean.isEmpty ? nil : clean
+        return nonEmpty(trim(String(scalars)))
+    }
+
+    /// Whether the email can go with the note: none at all (it's optional), or one that looks like an address.
+    public static func isContactOK(_ text: String?) -> Bool {
+        guard let contact = cleanContact(text) else { return true }
+        // What the relay takes for one (it refuses the whole note over anything else), without invisible characters.
+        let part = #"[^\s\p{Z}\p{Cc}\p{Cf}@<>()\[\]\\,;:"`"#
+        return contact.utf16.count <= maxContact
+            && contact.range(of: "^\(part)]+@\(part)]+\\.\(part).]{2,}$", options: .regularExpression) != nil
     }
 
     /// How long the note is, in code points (what the counter shows).
     public static func length(_ text: String) -> Int { cleanMessage(text, maxMessage: Int.max).unicodeScalars.count }
 
     /// The request body for a draft (nil: nothing to send). The relay posts everything at the top level on GitHub, for
-    /// anyone to read: the email and the device facts go only in `private`, which is never posted (a relay that doesn't
-    /// know it ignores it).
-    public static func body(_ draft: FeedbackDraft, device: FeedbackDevice, maxMessage: Int = maxMessage, maxContact: Int = maxContact) -> FeedbackBody? {
+    /// anyone to read, the email too (as Reply-to; the sheet says so, and one that isn't an address stays out). The device
+    /// facts go only in `private`, which is never posted (a relay that doesn't know it ignores it).
+    public static func body(_ draft: FeedbackDraft, device: FeedbackDevice, maxMessage: Int = maxMessage) -> FeedbackBody? {
         let message = cleanMessage(draft.message, maxMessage: maxMessage)
         guard !message.isEmpty else { return nil }
-        let contact = cleanContact(draft.contact, maxContact: maxContact)
+        let contact = isContactOK(draft.contact) ? cleanContact(draft.contact) : nil
         let platform = device.platform.lowercased()
         let version = device.appVersion.flatMap(nonEmpty).map { v in device.build.flatMap(nonEmpty).map { "\(v) (\($0))" } ?? v }
         func known(_ facts: [(String, String?)]) -> [(String, String)] { facts.compactMap { key, value in value.flatMap(nonEmpty).map { (key, $0) } } }
         return FeedbackBody(
             message: message,
             title: title(draft.kind, platform: device.platform, message: message),
+            contact: contact,
             clientID: draft.clientID,
             labels: ["kind:\(draft.kind.rawValue)", "platform:\(platform)", "source:\(draft.source.rawValue)"],
             metadata: known([("Platform", platform), ("App version", version), ("Source", draft.source.rawValue)]),
-            privateContact: contact,
             privateMetadata: known([("OS", device.os), ("Device", device.device), ("Language", device.language), ("Screen", device.screen)]))
     }
 
@@ -97,15 +101,13 @@ public enum Feedback {
         return .failed
     }
 
-    /// The same, with what the answer says. Sent only with the relay's `ref`: a Wi-Fi's sign-in page answers 200 too. And
-    /// for a note that had an email, a reply is only promised when the relay says it kept it (`"contact": "kept"`): an
-    /// older relay takes the note and drops the email without a word.
-    public static func classify(status: Int?, gaveContact: Bool, answer: Data) -> FeedbackOutcome {
+    /// The same, with what the answer says. Sent only with the relay's `ref`: a Wi-Fi's sign-in page answers 200 too.
+    public static func classify(status: Int?, answer: Data) -> FeedbackOutcome {
         let outcome = classify(status: status)
         guard outcome == .sent else { return outcome }
         let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
         guard let ref = said?["ref"] as? String, !ref.isEmpty else { return .retry }
-        return !gaveContact || said?["contact"] as? String == "kept" ? .sent : .sentNoReply
+        return .sent
     }
 
     /// What makes a note the same one when it's sent again: its kind, and the text and address as they are sent.
@@ -162,18 +164,13 @@ public enum FeedbackSource: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum FeedbackOutcome: String, Sendable {
-    /// `sentNoReply`: filed, but the email that came with it wasn't kept.
     /// `changed`: the relay has another note with this id (an earlier try did arrive); the draft stays, for a new id.
-    case sent, sentNoReply, retry, changed, failed
-
-    /// The note got there: nothing to send again.
-    public var isSent: Bool { self == .sent || self == .sentNoReply }
+    case sent, retry, changed, failed
 
     /// What the sheet says.
     public var text: String {
         switch self {
         case .sent: return Feedback.sentText
-        case .sentNoReply: return Feedback.sentNoReplyText
         case .retry: return Feedback.retryText
         case .changed: return Feedback.changedText
         case .failed: return Feedback.failedText
@@ -220,15 +217,15 @@ public struct FeedbackDevice: Sendable {
     }
 }
 
-/// The request body, in the relay's key order (metadata keys in order too). Public but for the `private…` parts.
+/// The request body, in the relay's key order (metadata keys in order too). Public but for `privateMetadata`.
 public struct FeedbackBody: Sendable, Equatable {
     public var message: String
     public var title: String
+    /// The email for a reply: public like the note (the issue shows it as Reply-to).
+    public var contact: String?
     public var clientID: String
     public var labels: [String]
     public var metadata: [(String, String)]
-    /// The email for a reply: never posted.
-    public var privateContact: String?
     /// The device facts (OS, Device, Language, Screen): never posted.
     public var privateMetadata: [(String, String)]
 
@@ -237,24 +234,24 @@ public struct FeedbackBody: Sendable, Equatable {
     }
 
     /// The JSON, written by hand so the keys keep their order.
-    public func json() -> Data { json(withPrivate: true) }
+    public func json() -> Data { json(forLog: false) }
 
-    /// The public part only (the reply address and the device facts stay out of the log).
-    func publicJSON() -> Data { json(withPrivate: false) }
+    /// Without the reply address and the device facts: those stay out of the log.
+    func logJSON() -> Data { json(forLog: true) }
 
-    private func json(withPrivate: Bool) -> Data {
+    private func json(forLog: Bool) -> Data {
         func string(_ s: String) -> String {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
             return String(decoding: (try? encoder.encode(s)) ?? Data("\"\"".utf8), as: UTF8.self)
         }
         var parts = ["\"message\":\(string(message))", "\"title\":\(string(title))"]
+        if !forLog, let contact { parts.append("\"contact\":\(string(contact))") }
         parts.append("\"clientID\":\(string(clientID))")
         parts.append("\"labels\":[\(labels.map(string).joined(separator: ","))]")
         func object(_ facts: [(String, String)]) -> String { "{\(facts.map { "\(string($0.0)):\(string($0.1))" }.joined(separator: ","))}" }
         parts.append("\"metadata\":\(object(metadata))")
-        let kept = [privateContact.map { "\"contact\":\(string($0))" }, privateMetadata.isEmpty ? nil : "\"metadata\":\(object(privateMetadata))"].compactMap { $0 }
-        if withPrivate, !kept.isEmpty { parts.append("\"private\":{\(kept.joined(separator: ","))}") }
+        if !forLog, !privateMetadata.isEmpty { parts.append("\"private\":{\"metadata\":\(object(privateMetadata))}") }
         return Data("{\(parts.joined(separator: ","))}".utf8)
     }
 }
@@ -288,12 +285,12 @@ public struct FeedbackClient: Sendable {
     public func send(_ body: FeedbackBody) async -> FeedbackOutcome {
         let request = request(body)
         guard sendsForReal else {
-            log("Feedback (not sent: a debug build; set \(Feedback.sendVariable)=1 to send) POST \(endpoint.absoluteString) \(String(decoding: body.publicJSON(), as: UTF8.self))")
+            log("Feedback (not sent: a debug build; set \(Feedback.sendVariable)=1 to send) POST \(endpoint.absoluteString) \(String(decoding: body.logJSON(), as: UTF8.self))")
             return .sent
         }
         do {
             let (answer, response) = try await session.data(for: request)
-            return Feedback.classify(status: (response as? HTTPURLResponse)?.statusCode, gaveContact: body.privateContact != nil, answer: answer)
+            return Feedback.classify(status: (response as? HTTPURLResponse)?.statusCode, answer: answer)
         } catch {
             return .retry
         }

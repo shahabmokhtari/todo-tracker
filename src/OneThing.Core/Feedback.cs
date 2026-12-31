@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace OneThing.Core;
 
@@ -18,9 +19,6 @@ public enum FeedbackOutcome
     /// <summary>Filed (or already filed): say thanks and close.</summary>
     Sent,
 
-    /// <summary>Filed, but the email that came with it wasn't kept: say thanks, and that there can be no reply.</summary>
-    SentNoReply,
-
     /// <summary>Offline, too many notes or the relay is down: keep the draft and try again with the same id.</summary>
     Retry,
 
@@ -35,7 +33,7 @@ public enum FeedbackOutcome
 /// Send feedback: a note becomes a GitHub issue through the shared relay at issues.awesomehq.app, with its public key
 /// (no GitHub token in any app). The same rules in Swift and Kotlin; tests/fixtures/feedback.json checks all of them.
 /// </summary>
-public static class Feedback
+public static partial class Feedback
 {
     public const string RelayUrl = "https://issues.awesomehq.app/v1/issues";
 
@@ -44,7 +42,7 @@ public static class Feedback
 
     public const int MaxMessage = 2000;
 
-    /// <summary>The longest reply address kept, in code points.</summary>
+    /// <summary>The longest reply address taken (the relay takes 254).</summary>
     public const int MaxContact = 200;
 
     public static IReadOnlyList<(string Id, string Label)> Kinds { get; } = [("bug", "Bug"), ("idea", "Idea"), ("other", "Other")];
@@ -55,19 +53,19 @@ public static class Feedback
     public static class Texts
     {
         public const string Sent = "Thanks — we read every note.";
-        public const string SentNoReply = "Thanks — we read every note. We couldn’t keep your email, so we can’t reply.";
         public const string Retry = "Couldn’t send — check your connection and try again.";
         public const string Changed = "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note.";
         public const string Failed = "Couldn’t send your note: something went wrong on our side. Please try again later.";
+        /// <summary>Said before anything is sent: the relay would refuse the whole note over it.</summary>
+        public const string BadContact = "That email doesn’t look right. Fix it, or leave it empty: you don’t need one.";
         /// <summary>Shown with the note, before Send: what becomes public.</summary>
-        public const string PublicNotice = "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private.";
-        public const string FinePrint = "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.";
-        public const string ContactHint = "Only if you’d like a reply. It isn’t posted on GitHub.";
+        public const string PublicNotice = "Your note will be public, and so will your email if you add one: they’re posted on GitHub, where anyone can read them, with the kind of note, the app version, your platform and how you opened this sheet. Leave out anything private.";
+        public const string FinePrint = "We also get your OS version, device model, language and screen size. Those aren’t posted on GitHub.";
+        public const string ContactHint = "You don’t need to add one. Only if you’d like a reply: anyone will be able to see it on GitHub.";
 
         public static string For(FeedbackOutcome outcome) => outcome switch
         {
             FeedbackOutcome.Sent => Sent,
-            FeedbackOutcome.SentNoReply => SentNoReply,
             FeedbackOutcome.Retry => Retry,
             FeedbackOutcome.Changed => Changed,
             _ => Failed,
@@ -111,26 +109,18 @@ public static class Feedback
     }
 
     /// <summary>
-    /// The reply address as sent: every control character removed (new lines and tabs too), trimmed, cut to
-    /// <see cref="MaxContact"/> code points and trimmed again. Empty: none.
+    /// The reply address as sent: every control character removed (new lines and tabs too) and trimmed. Empty: none.
+    /// Never cut: that would be another address.
     /// </summary>
-    public static string CleanContact(string? text)
-    {
-        var kept = new string([.. (text ?? string.Empty).Where(c => !char.IsControl(c))]).Trim();
-        var cut = new StringBuilder();
-        var count = 0;
-        foreach (var rune in kept.EnumerateRunes())
-        {
-            if (count++ == MaxContact)
-            {
-                break;
-            }
+    public static string CleanContact(string? text) => new string([.. (text ?? string.Empty).Where(c => !char.IsControl(c))]).Trim();
 
-            cut.Append(rune.ToString());
-        }
+    /// <summary>Whether the email can go with the note: none at all (it's optional), or one that looks like an address.</summary>
+    public static bool IsContactOk(string? text) =>
+        CleanContact(text) is var contact && (contact.Length == 0 || (contact.Length <= MaxContact && Address().IsMatch(contact)));
 
-        return cut.ToString().Trim();
-    }
+    /// <summary>What the relay takes for an address (it answers 400 to anything else), without invisible characters.</summary>
+    [GeneratedRegex(@"^[^\s\p{Z}\p{Cc}\p{Cf}@<>()\[\]\\,;:""`]+@[^\s\p{Z}\p{Cc}\p{Cf}@<>()\[\]\\,;:""`]+\.[^\s\p{Z}\p{Cc}\p{Cf}@<>()\[\]\\,;:""`.]{2,}$", RegexOptions.CultureInvariant)]
+    private static partial Regex Address();
 
     /// <summary>How many code points the note has as it would be sent (for the counter near the limit).</summary>
     public static int Length(string? text) => CleanMessage(text, int.MaxValue).EnumerateRunes().Count();
@@ -154,8 +144,8 @@ public static class Feedback
 
     /// <summary>
     /// The request body for the relay, or null when there's nothing to send. The relay posts everything at the top level
-    /// on GitHub, for anyone to read: the email and the device facts go only in <c>private</c>, which is never posted (a
-    /// relay that doesn't know it ignores it).
+    /// on GitHub, for anyone to read, the email too (as Reply-to; the sheet says so, and one that isn't an address stays
+    /// out). The device facts go only in <c>private</c>, which is never posted (a relay that doesn't know it ignores it).
     /// </summary>
     /// <exception cref="ArgumentException">An unknown kind or source.</exception>
     public static JsonObject? Body(FeedbackDraft draft, FeedbackDevice device, int maxMessage = MaxMessage)
@@ -185,6 +175,11 @@ public static class Feedback
             ["message"] = message,
             ["title"] = Title($"{kind.Label} · {device.Platform}: ", message),
         };
+        if (CleanContact(draft.Contact) is { Length: > 0 } contact && IsContactOk(contact))
+        {
+            body["contact"] = contact;
+        }
+
         body["clientID"] = draft.ClientId;
         body["labels"] = new JsonArray($"kind:{kind.Id}", $"platform:{platform}", $"source:{draft.Source}");
         var metadata = new JsonObject();
@@ -206,20 +201,9 @@ public static class Feedback
         Add(facts, "Device", device.Device);
         Add(facts, "Language", device.Language);
         Add(facts, "Screen", device.Screen);
-        var kept = new JsonObject();
-        if (CleanContact(draft.Contact) is { Length: > 0 } contact)
-        {
-            kept["contact"] = contact;
-        }
-
         if (facts.Count > 0)
         {
-            kept["metadata"] = facts;
-        }
-
-        if (kept.Count > 0)
-        {
-            body["private"] = kept;
+            body["private"] = new JsonObject { ["metadata"] = facts };
         }
 
         return body;
@@ -236,10 +220,8 @@ public static class Feedback
 
     /// <summary>
     /// The same, with what the answer says. Sent only with the relay's <c>ref</c>: a Wi-Fi's sign-in page answers 200 too.
-    /// And for a note that had an email, a reply is only promised when the relay says it kept it (<c>"contact": "kept"</c>):
-    /// an older relay takes the note and drops the email without a word.
     /// </summary>
-    public static FeedbackOutcome Classify(int? status, bool gaveContact, string? answer)
+    public static FeedbackOutcome Classify(int? status, string? answer)
     {
         var outcome = Classify(status);
         if (outcome != FeedbackOutcome.Sent)
@@ -257,8 +239,7 @@ public static class Feedback
             said = null;
         }
 
-        string? Text(string name) => said?[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
-        return string.IsNullOrEmpty(Text("ref")) ? FeedbackOutcome.Retry : gaveContact && Text("contact") != "kept" ? FeedbackOutcome.SentNoReply : FeedbackOutcome.Sent;
+        return said?["ref"] is JsonValue value && value.TryGetValue(out string? text) && text.Length > 0 ? FeedbackOutcome.Sent : FeedbackOutcome.Retry;
     }
 
     /// <summary>The platform name in titles and labels for the OS this process runs on.</summary>

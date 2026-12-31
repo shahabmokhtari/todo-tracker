@@ -55,11 +55,11 @@ public sealed class FeedbackApiTests : IAsyncLifetime
 
         var body = JsonNode.Parse(sent.Body)!.AsObject();
         var platform = Feedback.ThisPlatform();
-        Assert.Equal(["message", "title", "clientID", "labels", "metadata", "private"], body.Select(p => p.Key));
+        Assert.Equal(["message", "title", "contact", "clientID", "labels", "metadata", "private"], body.Select(p => p.Key));
         Assert.Equal("The timer stops when I lock the screen.", body["message"]!.GetValue<string>());
         Assert.Equal($"Bug · {platform}: The timer stops when I lock the screen.", body["title"]!.GetValue<string>());
-        // The email and the device facts: only in the part the relay never posts.
-        Assert.Equal("me@example.com", body["private"]!["contact"]!.GetValue<string>());
+        // The email is public, as the sheet says; the device facts are only in the part the relay never posts.
+        Assert.Equal("me@example.com", body["contact"]!.GetValue<string>());
         Assert.Equal(id, body["clientID"]!.GetValue<string>());
         Assert.Equal(["kind:bug", $"platform:{platform.ToLowerInvariant()}", "source:button"], body["labels"]!.AsArray().Select(l => l!.GetValue<string>()));
         var metadata = body["metadata"]!.AsObject();
@@ -122,19 +122,29 @@ public sealed class FeedbackApiTests : IAsyncLifetime
         Assert.StartsWith("Your note wasn’t sent", (await response.Content.ReadFromJsonAsync<JsonNode>())!["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("me@example.com", "{\"ref\":\"IS-A\",\"status\":\"queued\",\"contact\":\"kept\"}", false)]
-    [InlineData("me@example.com", "{\"ref\":\"IS-A\",\"status\":\"queued\"}", true)]
-    [InlineData(null, "{\"ref\":\"IS-A\",\"status\":\"queued\"}", false)]
-    public async Task The_sheet_hears_when_the_email_wasnt_kept(string? contact, string answer, bool noReply)
+    [Fact]
+    public async Task An_email_that_isnt_one_is_said_before_anything_is_sent()
     {
         using var app = await AppClientAsync();
-        _server.Relay.Bodies.Enqueue(answer);
+
+        using var response = await app.PostAsJsonAsync("/api/plugins/feedback", Note(Guid.NewGuid().ToString(), contact: "me at example"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(Feedback.Texts.BadContact, (await response.Content.ReadFromJsonAsync<JsonNode>())!["detail"]!.GetValue<string>());
+        Assert.Empty(_server.Relay.Requests);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task A_note_without_an_email_goes_without_one(string? contact)
+    {
+        using var app = await AppClientAsync();
 
         using var response = await app.PostAsJsonAsync("/api/plugins/feedback", Note(Guid.NewGuid().ToString(), contact: contact));
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Equal(noReply, (await response.Json())["noReply"]!.GetValue<bool>());
+        Assert.False(JsonNode.Parse(Assert.Single(_server.Relay.Requests).Body)!.AsObject().ContainsKey("contact"));
     }
 
     [Fact]
@@ -238,7 +248,7 @@ public sealed class FeedbackApiTests : IAsyncLifetime
         Assert.Contains("The timer stops.", line, StringComparison.Ordinal);
         Assert.DoesNotContain("me@example.com", line, StringComparison.Ordinal);
         Assert.DoesNotContain("x99", line, StringComparison.Ordinal);
-        Assert.Equal("me@example.com", body["private"]!["contact"]!.GetValue<string>());
+        Assert.Equal("me@example.com", body["contact"]!.GetValue<string>());
     }
 
     private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<FeedbackRelay>

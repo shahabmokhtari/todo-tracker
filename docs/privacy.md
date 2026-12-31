@@ -27,7 +27,7 @@ who make One Thing. It's only sent when you press **Send**.
 What's sent:
 
 * **Your note** and the kind you picked (Bug, Idea or Other).
-* **Your email, only if you type one**, so we can reply.
+* **Your email, only if you type one**, so we can reply. You don't need to, and it's posted publicly with your note.
 * **Coarse facts about the app**: the platform (iOS, iPadOS, Android, macOS, Windows, Linux), the app version, the
   system version, the device model (for example `iPhone17,1` or `Pixel 9`; in the Mac app, the Mac's model such as
   `Mac15,3`; elsewhere on a computer, the processor type such as `arm64`), your language, the screen size (not from the
@@ -39,17 +39,20 @@ data, your location, screenshots or logs.
 
 Where it goes: the note goes to `issues.awesomehq.app`, a small relay that files it as an issue on One Thing's GitHub
 repository ([shahabmokhtari/todo-tracker](https://github.com/shahabmokhtari/todo-tracker/issues)). **That repository
-is public: anyone can read your note there, with its kind, the platform, the app version and how you opened the
-sheet, and a reference number.** The issue's title has your note's first line in it. The sheet says that it's public before you
+is public: anyone can read your note there, and your email if you added one, with the kind of note, the platform, the app
+version, how you opened the sheet and a reference number.** The issue's title has your note's first line in it. The sheet says so before you
 send. Leave out anything private: what you write in the note itself is posted as you wrote it, an email address or a name
 included.
 
-Your email, system version, device model, language and screen size are not posted. They go to the relay in a separate,
-private part that is never put in the issue. If the relay didn't keep your email, the app says after you send that we
-can't reply.
+A public email can be seen, copied and written to by anyone, search engines and spammers included. If you don't want that, leave it
+empty: your note is read all the same. To ask us to take down a note or an email you sent, use
+[Support](https://awesomehq.app/support/?app=one-thing); copies others made before then are out of our hands.
+
+Your system version, device model, language and screen size are not posted. They go to the relay in a separate part that is
+never put in the issue.
 
 The relay keeps your IP address only in memory, to limit how many notes can be sent a minute. It deletes its own copy of the
-note, with anything private it kept, 30 days after filing it (90 days if it couldn't be filed); backups of its database
+note, with your email if you added one, 30 days after filing it (90 days if it couldn't be filed); backups of its database
 that our hosting provider keeps can hold them for a limited time after that. The issue stays on GitHub until it's deleted there. The web app and the Windows and Linux apps send the note through One Thing on your computer;
 the phone and Mac apps send it themselves. None of them use a GitHub account or token.
 
@@ -67,5 +70,5 @@ What the store forms should say, from the above (One Thing collects nothing else
 
 | Store | Answer |
 | --- | --- |
-| **App Store** (App Privacy) | *Data Linked to You* (all three: a typed email arrives with the note and the facts, and Apple asks for one answer per type): **Contact Info › Email Address** (optional), **User Content › Customer Support** (the feedback note) and **Diagnostics › Other Diagnostic Data** (app and system version, device model, language, screen size). Purpose: App Functionality only (it includes customer support). Not used for tracking. The app's `PrivacyInfo.xcprivacy` says the same. |
-| **Google Play** (Data safety) | Collected, not shared: **Personal info › Email address** (optional; App functionality) and **App activity › Other user-generated content** (the note; App functionality), plus **App info and performance › Diagnostics** (App functionality). Sent over HTTPS. Users can choose not to send any (and to leave the email out). |
+| **App Store** (App Privacy) | *Data Linked to You* (all three: a typed email arrives with the note and the facts, and Apple asks for one answer per type): **Contact Info › Email Address** (optional), **User Content › Customer Support** (the feedback note) and **Diagnostics › Other Diagnostic Data** (app and system version, device model, language, screen size). Purpose: App Functionality only (it includes customer support). Not used for tracking. The email and the note are posted publicly, which the sheet says before **Send**. The app's `PrivacyInfo.xcprivacy` says the same. |
+| **Google Play** (Data safety) | Collected, not shared (the person sends the note and the email themselves, after the sheet says that both are posted publicly): **Personal info › Email address** (optional; App functionality) and **App activity › Other user-generated content** (the note; App functionality), plus **App info and performance › Diagnostics** (App functionality). Sent over HTTPS. Users can choose not to send any (and to leave the email out). |

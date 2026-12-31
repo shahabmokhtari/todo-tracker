@@ -48,9 +48,9 @@ class FeedbackTest {
         assertEquals(relay["maxContact"]!!.jsonPrimitive.int, Feedback.MAX_CONTACT)
         val texts = f["texts"]!!.jsonObject
         assertEquals(texts.text("sent"), Feedback.SENT_TEXT)
-        assertEquals(texts.text("sentNoReply"), Feedback.SENT_NO_REPLY_TEXT)
         assertEquals(texts.text("retry"), Feedback.RETRY_TEXT)
         assertEquals(texts.text("failed"), Feedback.FAILED_TEXT)
+        assertEquals(texts.text("badContact"), Feedback.BAD_CONTACT_TEXT)
         assertEquals(texts.text("publicNotice"), Feedback.PUBLIC_NOTICE)
         assertEquals(texts.text("finePrint"), Feedback.FINE_PRINT)
         assertEquals(texts.text("contactHint"), Feedback.CONTACT_HINT)
@@ -77,13 +77,15 @@ class FeedbackTest {
     }
 
     @Test
-    fun theEmailAndTheDeviceFactsAreOnlyInThePartThatIsNeverPosted() {
+    fun theDeviceFactsAreNeverPostedTheEmailIsAndNeitherIsLogged() {
         val device = Feedback.Device("Android", "1.0", "7", "Android 99", "Pixel 99", "tlh-QO", "111x222")
         val draft = Feedback.Draft(Feedback.Kind.BUG, "It stops", "reply@example.com", "button", "id-1")
-        val secrets = listOf("reply@example.com", "Android 99", "Pixel 99", "tlh-QO", "111x222")
+        val secrets = listOf("Android 99", "Pixel 99", "tlh-QO", "111x222")
         val body = Feedback.body(draft, device)!!
         val kept = body["private"].toString()
         val posted = JsonObject(body - "private").toString()
+        assertEquals("reply@example.com", body.text("contact"))
+        assertFalse(kept.contains("reply@example.com"))
         for (secret in secrets) {
             assertTrue(secret, kept.contains(secret))
             assertFalse(secret, posted.contains(secret))
@@ -91,7 +93,7 @@ class FeedbackTest {
         // Not in a debug build's log either.
         val logged = mutableListOf<String>()
         FeedbackClient(transport = { _, _, _ -> error("must not send") }, sendForReal = false, log = { logged += it }).send(draft, device)
-        for (secret in secrets) assertFalse(secret, logged.single().contains(secret))
+        for (secret in secrets + "reply@example.com") assertFalse(secret, logged.single().contains(secret))
     }
 
     @Test
@@ -118,17 +120,26 @@ class FeedbackTest {
     }
 
     @Test
-    fun anEmailThatWasntKeptIsNeverPromisedAReply() {
+    fun onlyTheRelaysOwnAnswerMeansTheNoteWasSent() {
         val replies = fixture()["replies"]!!.jsonArray.map { it.jsonObject }
         assertTrue(replies.isNotEmpty())
         for (c in replies) {
-            val outcome = Feedback.classify(c["status"]!!.jsonPrimitive.int, c["gaveContact"]!!.jsonPrimitive.boolean, c.text("answer")!!)
-            assertEquals(c.toString(), c.text("outcome")!!.lowercase(), outcome.name.replace("_", "").lowercase())
+            assertEquals(c.toString(), c.text("outcome"), Feedback.classify(c["status"]!!.jsonPrimitive.int, c.text("answer")!!).name.lowercase())
         }
-        // And through the client, with a relay that doesn't know about private details.
-        val client = FeedbackClient(transport = { _, _, _ -> FeedbackTransport.Answer(202, "{\"ref\":\"IS-A\"}") })
-        assertEquals(Feedback.Outcome.SENT_NO_REPLY, client.send(Feedback.Draft(Feedback.Kind.BUG, "Hi", "nobody@example.com", "button", "x"), phone))
-        assertEquals(Feedback.Outcome.SENT, client.send(Feedback.Draft(Feedback.Kind.BUG, "Hi", " ", "button", "x"), phone))
+    }
+
+    @Test
+    fun onlyAProperAddressOrNoneGoesWithANote() {
+        val contacts = fixture()["contacts"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(contacts.isNotEmpty())
+        for (c in contacts) {
+            val text = c.text("text")!!
+            val ok = c["ok"]!!.jsonPrimitive.boolean
+            assertEquals(c.toString(), ok, Feedback.isContactOk(text))
+            val body = Feedback.body(Feedback.Draft(Feedback.Kind.BUG, "Hi", text, "button", "x"), phone)!!
+            assertEquals(c.toString(), if (ok) Feedback.cleanContact(text).ifEmpty { null } else null, body.text("contact"))
+        }
+        assertTrue(Feedback.isContactOk(null))
     }
 
     @Test
