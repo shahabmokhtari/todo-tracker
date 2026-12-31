@@ -89,7 +89,7 @@ isn't shown twice). Otherwise a new session starts and is given the earlier mess
 ## Send feedback
 
 **Send feedback** opens one sheet: pick **Bug**, **Idea** or **Other**, write a note (up to 2000 characters; a counter
-shows near the end), add an email only if you'd like a reply, and **Send**. It says *Thanks — we read every note.*
+shows near the end), add an email only if you'd like a reply (it's optional, and public like the note), and **Send**. It says *Thanks — we read every note.*
 and closes. Without a connection it keeps what you wrote and says so: **Send** again sends the same note, which
 is normally filed once. Changed first, it's another note (with an id of its own), and the first may have arrived too.
 
@@ -99,13 +99,12 @@ is normally filed once. Changed first, it's another note (with an id of its own)
   apps have their own sheet (see the [guide](guide.md)).
 * **What's sent:** the note, the kind, the email if you typed one, and coarse facts: platform, app version, system
   version, device model (the processor type on a computer), language, screen size and how the sheet was opened
-  (`button`, `shake`, `page` or `qr`). The email is cleaned like the note (control characters out, trimmed) and cut to
-  200 characters.
+  (`button`, `shake`, `page` or `qr`). The email is cleaned like the note (control characters out, trimmed); one that
+  isn't an address, or is longer than 200 characters, isn't sent: the sheet asks you to fix it or leave it empty.
   Never anything from your tasks, and no ids. It goes to the issues relay at `issues.awesomehq.app` (with the app's
   public key, which can only open issues; there's no GitHub token in any app), which files the note as an issue on the
-  public GitHub repository, with the platform, the app version and how the sheet was opened. The email, system version, device
-  model, language and screen size are never posted there: the relay keeps them apart, so we can reply. If it couldn't
-  keep your email, the app says so after you send. See [privacy](privacy.md).
+  public GitHub repository, with the platform, the app version, how the sheet was opened and your email if you added one (the sheet
+  says so before you send). The system version, device model, language and screen size are never posted there. See [privacy](privacy.md).
 * **How:** the web app never calls the relay itself: it posts to `POST /api/plugins/feedback` and One Thing on this
   computer adds the facts and sends it. Only the person at this computer can (the app's own session; an agent or a
   script with the API token gets 403). The title names the system the server runs on (Windows, macOS or Linux),

@@ -23,9 +23,9 @@ final class FeedbackTests: XCTestCase {
         if let maxContact = relay["maxContact"] as? Int { XCTAssertEqual(Feedback.maxContact, maxContact) }
         let texts = try XCTUnwrap(f["texts"] as? [String: String])
         XCTAssertEqual(Feedback.sentText, texts["sent"])
-        XCTAssertEqual(Feedback.sentNoReplyText, texts["sentNoReply"])
         XCTAssertEqual(Feedback.retryText, texts["retry"])
         XCTAssertEqual(Feedback.failedText, texts["failed"])
+        XCTAssertEqual(Feedback.badContactText, texts["badContact"])
         XCTAssertEqual(Feedback.publicNotice, texts["publicNotice"])
         XCTAssertEqual(Feedback.finePrint, texts["finePrint"])
         XCTAssertEqual(Feedback.contactHint, texts["contactHint"])
@@ -45,8 +45,7 @@ final class FeedbackTests: XCTestCase {
                                       clientID: d["clientID"] as! String)
             let device = FeedbackDevice(platform: v["platform"] as! String, appVersion: string(v["appVersion"]), build: string(v["build"]),
                                         os: string(v["os"]), device: string(v["device"]), language: string(v["language"]), screen: string(v["screen"]))
-            let body = Feedback.body(draft, device: device, maxMessage: c["maxMessage"] as? Int ?? Feedback.maxMessage,
-                                     maxContact: c["maxContact"] as? Int ?? Feedback.maxContact)
+            let body = Feedback.body(draft, device: device, maxMessage: c["maxMessage"] as? Int ?? Feedback.maxMessage)
             guard let expected = c["body"] as? [String: Any] else {
                 XCTAssertNil(body, name)
                 continue
@@ -57,7 +56,7 @@ final class FeedbackTests: XCTestCase {
 
             // The keys in the relay's order, metadata's too.
             let text = String(decoding: made.json(), as: UTF8.self)
-            let topKeys = ["message", "title", "clientID", "labels", "metadata", "private"].filter { expected[$0] != nil }
+            let topKeys = ["message", "title", "contact", "clientID", "labels", "metadata", "private"].filter { expected[$0] != nil }
             let positions = topKeys.map { text.range(of: "\"\($0)\":")!.lowerBound }
             XCTAssertEqual(positions, positions.sorted(), name)
             let order = try metadataKeys(name: name)
@@ -83,17 +82,19 @@ final class FeedbackTests: XCTestCase {
         return regex.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range(at: 1), in: s)!]) }
     }
 
-    func testTheEmailAndTheDeviceFactsAreOnlyInThePartThatIsNeverPosted() async throws {
+    func testTheDeviceFactsAreNeverPostedTheEmailIsAndNeitherIsLogged() async throws {
         let device = FeedbackDevice(platform: "iOS", appVersion: "1.0", build: "7", os: "iOS 99.1", device: "iPhone99,9", language: "tlh-QO", screen: "111x222")
         let body = try XCTUnwrap(Feedback.body(FeedbackDraft(message: "It stops", contact: "reply@example.com"), device: device))
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: body.json()) as? [String: Any])
         let kept = try XCTUnwrap(json.removeValue(forKey: "private") as? [String: Any])
-        XCTAssertEqual(kept["contact"] as? String, "reply@example.com")
+        XCTAssertNil(kept["contact"])
+        XCTAssertEqual(json["contact"] as? String, "reply@example.com")
         XCTAssertEqual(kept["metadata"] as? [String: String], ["OS": "iOS 99.1", "Device": "iPhone99,9", "Language": "tlh-QO", "Screen": "111x222"])
         let posted = "\(json)"
         let logged = Logged()
         _ = await FeedbackClient(sendsForReal: false, log: { logged.add($0) }).send(body)
-        for secret in ["reply@example.com", "iOS 99.1", "iPhone99,9", "tlh-QO", "111x222"] {
+        XCTAssertFalse(logged.lines.joined().contains("reply@example.com"), "the email in the log")
+        for secret in ["iOS 99.1", "iPhone99,9", "tlh-QO", "111x222"] {
             XCTAssertFalse(posted.contains(secret), secret)
             XCTAssertFalse(logged.lines.joined().contains(secret), "\(secret) in the log")
         }
@@ -120,23 +121,25 @@ final class FeedbackTests: XCTestCase {
         }
     }
 
-    func testAnEmailThatWasntKeptIsNeverPromisedAReply() async throws {
+    func testOnlyTheRelaysOwnAnswerMeansTheNoteWasSent() throws {
         let replies = try XCTUnwrap(fixture()["replies"] as? [[String: Any]])
         XCTAssertFalse(replies.isEmpty)
         for c in replies {
             let answer = Data((c["answer"] as! String).utf8)
-            XCTAssertEqual(Feedback.classify(status: c["status"] as? Int, gaveContact: c["gaveContact"] as! Bool, answer: answer).rawValue, c["outcome"] as? String, "\(c)")
+            XCTAssertEqual(Feedback.classify(status: c["status"] as? Int, answer: answer).rawValue, c["outcome"] as? String, "\(c)")
         }
-        // And through the client: the fake relay answers like one that doesn't know about private details.
-        FakeRelay.reset(statuses: [202, 202])
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [FakeRelay.self]
-        let client = FeedbackClient(session: URLSession(configuration: configuration), sendsForReal: true)
-        let device = FeedbackDevice(platform: "iOS")
-        let withEmail = await client.send(try XCTUnwrap(Feedback.body(FeedbackDraft(message: "Hi", contact: "nobody@example.com"), device: device)))
-        let without = await client.send(try XCTUnwrap(Feedback.body(FeedbackDraft(message: "Hi"), device: device)))
-        XCTAssertEqual(withEmail, .sentNoReply)
-        XCTAssertEqual(without, .sent)
+    }
+
+    func testOnlyAProperAddressOrNoneGoesWithANote() throws {
+        let contacts = try XCTUnwrap(fixture()["contacts"] as? [[String: Any]])
+        XCTAssertFalse(contacts.isEmpty)
+        for c in contacts {
+            let text = c["text"] as! String, ok = c["ok"] as! Bool
+            XCTAssertEqual(Feedback.isContactOK(text), ok, text)
+            let body = try XCTUnwrap(Feedback.body(FeedbackDraft(message: "Hi", contact: text), device: FeedbackDevice(platform: "iOS")))
+            XCTAssertEqual(body.contact, ok ? Feedback.cleanContact(text) : nil, text)
+        }
+        XCTAssertTrue(Feedback.isContactOK(nil))
     }
 
     func testTheCounterCountsCodePoints() {
@@ -152,13 +155,12 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(long.hasSuffix("😀…"), "cut to 255, then an ellipsis")
     }
 
-    func testAReplyAddressLosesControlCharactersAndIsCutTo200CodePoints() {
+    func testAReplyAddressLosesControlCharactersAndIsNeverCut() {
         XCTAssertEqual(Feedback.cleanContact(" \u{7}me@example.com\r\n\u{0} "), "me@example.com")
         XCTAssertEqual(Feedback.cleanContact("me@\u{85}example.com"), "me@example.com")
         XCTAssertNil(Feedback.cleanContact(" \u{1b}\t "))
         XCTAssertNil(Feedback.cleanContact(nil))
-        XCTAssertEqual(Feedback.cleanContact(String(repeating: "😀", count: 201))?.unicodeScalars.count, 200)
-        XCTAssertEqual(Feedback.cleanContact("ab cd", maxContact: 3), "ab")
+        XCTAssertEqual(Feedback.cleanContact(String(repeating: "😀", count: 201))?.unicodeScalars.count, 201)
     }
 
     func testDebugBuildsOnlySendWithTheFlag() {

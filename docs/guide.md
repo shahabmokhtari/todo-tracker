@@ -292,8 +292,9 @@ only if you'd like a reply, and press **Send**. Every note is read.
 No connection? The sheet keeps your note and says so; press **Send** again later. The same note sent again from
 that sheet is normally filed once; if you change the note or the email first, it goes as a new note, and the first one may have
 arrived too. **Your note is public:** it becomes an issue on One Thing's GitHub repository, with its kind, the app version, your
-platform (iOS, Windows…) and how you opened the sheet, so leave out anything private. Your email (if you gave one), your system's version, device model, language and
-screen size are sent too but aren't posted there (if your email couldn't be kept for a reply, the app says so); your tasks are never sent. See [privacy](privacy.md). Nothing is sent
+platform (iOS, Windows…) and how you opened the sheet, so leave out anything private. **Your email is optional, and public too if
+you add one:** anyone can see it on the issue, so add it only if you'd like a reply and don't mind that. Your system's version, device
+model, language and screen size are sent too but aren't posted there; your tasks are never sent. See [privacy](privacy.md). Nothing is sent
 unless you press **Send**; on the web and desktop apps you can also turn off the **Send feedback** extra (Settings ›
 Extras).
 

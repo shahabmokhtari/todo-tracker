@@ -13,7 +13,9 @@ using OneThing.Core;
 namespace OneThing.Server.Plugins;
 
 /// <summary>A note from the web app's feedback sheet (the server adds the app version and the OS).</summary>
-public sealed record FeedbackRequest(string? Kind, string? Message, string? Contact, string? ClientId, string? Source, string? Language = null, string? Screen = null);
+/// <param name="PublicContact">The email, from a sheet that said it will be public.</param>
+/// <param name="Contact">The email from a page opened before an update, which said it stays private: never sent.</param>
+public sealed record FeedbackRequest(string? Kind, string? Message, string? PublicContact, string? ClientId, string? Source, string? Language = null, string? Screen = null, string? Contact = null);
 
 /// <summary>Where feedback goes, and whether it really goes.</summary>
 /// <param name="Send">Off in debug builds (the note is logged instead) unless <c>ONETHING_FEEDBACK_SEND=1</c>.</param>
@@ -60,6 +62,7 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
         {
             // The reply address and the device facts stay out of the log.
             var logged = body.DeepClone().AsObject();
+            logged.Remove("contact");
             logged.Remove("private");
             LogNotSent(log, settings.RelayUrl, logged);
             return new Answer(FeedbackOutcome.Sent, null, "NOT-SENT", "logged");
@@ -83,7 +86,7 @@ public sealed partial class FeedbackRelay(IHttpClientFactory http, FeedbackSetti
 
             var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             var answer = ReadAnswer(text);
-            outcome = Feedback.Classify(status, body["private"]?["contact"] is not null, text);
+            outcome = Feedback.Classify(status, text);
             if (outcome == FeedbackOutcome.Retry)
             {
                 LogNotTheRelay(log, status);
@@ -131,7 +134,7 @@ public sealed partial class FeedbackPlugin : ITodoPlugin
 {
     public const string Id = "feedback";
 
-    public PluginInfo Info { get; } = new(Id, "Send feedback", "Tell us about a bug or an idea from Settings or the menu. Your note becomes a public issue on One Thing’s GitHub; your email and device details aren’t posted.", Live: true);
+    public PluginInfo Info { get; } = new(Id, "Send feedback", "Tell us about a bug or an idea from Settings or the menu. Your note becomes a public issue on One Thing’s GitHub, with your email if you add one; device details aren’t posted.", Live: true);
 
     public string? WebModule => "/js/plugins/feedback.js";
 
@@ -163,9 +166,19 @@ public sealed partial class FeedbackPlugin : ITodoPlugin
                 return Results.Problem("Close the feedback window and open it again.", statusCode: StatusCodes.Status400BadRequest);
             }
 
+            if (Feedback.CleanContact(request.Contact).Length > 0)
+            {
+                return Results.Problem("One Thing was updated: reload this page, then send your note again. Your email would now be public.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (!Feedback.IsContactOk(request.PublicContact))
+            {
+                return Results.Problem(Feedback.Texts.BadContact, statusCode: StatusCodes.Status400BadRequest);
+            }
+
             var device = new FeedbackDevice(Feedback.ThisPlatform(), McpInfo.Version, null, Feedback.ThisOs(),
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(), Coarse(request.Language), Coarse(request.Screen));
-            if (Feedback.Body(new FeedbackDraft(request.Kind!, request.Message, request.Contact, request.Source, request.ClientId!), device) is not { } body)
+            if (Feedback.Body(new FeedbackDraft(request.Kind!, request.Message, request.PublicContact, request.Source, request.ClientId!), device) is not { } body)
             {
                 return Results.Problem("Write a few words first.", statusCode: StatusCodes.Status400BadRequest);
             }
@@ -173,7 +186,7 @@ public sealed partial class FeedbackPlugin : ITodoPlugin
             var answer = await relay.SendAsync(body, ct).ConfigureAwait(false);
             return answer.Outcome switch
             {
-                FeedbackOutcome.Sent or FeedbackOutcome.SentNoReply => Results.Json(new { @ref = answer.Ref, status = answer.State, noReply = answer.Outcome == FeedbackOutcome.SentNoReply }, statusCode: StatusCodes.Status202Accepted),
+                FeedbackOutcome.Sent => Results.Json(new { @ref = answer.Ref, status = answer.State }, statusCode: StatusCodes.Status202Accepted),
                 FeedbackOutcome.Retry => Results.Problem(Feedback.Texts.Retry, statusCode: StatusCodes.Status503ServiceUnavailable),
                 FeedbackOutcome.Changed => Results.Problem(Feedback.Texts.Changed, statusCode: StatusCodes.Status409Conflict),
                 _ => Results.Problem(Feedback.Texts.Failed, statusCode: StatusCodes.Status422UnprocessableEntity),

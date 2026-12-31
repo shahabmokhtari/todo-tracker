@@ -1,5 +1,5 @@
 {
-  "about": "Send feedback: what every app sends to the issues relay, and what each answer means. A draft (kind, message, optional email, source, the sheet's clientID) plus coarse facts about the device become the request body; never anything from the tasks. The message: control characters removed (except new lines and tabs), trimmed, cut to maxMessage code points (2000 unless the case says), trimmed again; nothing left means nothing to send (body null). The title is \"<Kind> · <Platform>: \" and the message's first line, trimmed; longer than 256 code points (GitHub's limit), it's cut to 255, trimmed, and ends with \"…\" (the whole message is the body). The email: control characters removed (all of them, new lines and tabs too), trimmed, cut to maxContact (200) code points, trimmed again, and left out when nothing is left. Everything at the top level is public: the relay posts it on GitHub. So the email and the device facts (OS, Device, Language, Screen) go only in \"private\", which is never posted (a relay that doesn't know it ignores it); left out when empty. Metadata keeps this key order and leaves out what isn't known. Answers: 2xx is sent; 408, 429, 5xx and no answer at all (offline, status null) mean try again with the same clientID; any other 4xx failed. When an email was sent, the relay says whether it was kept for a reply (\"contact\": \"kept\"); any other answer to a note it took (an older relay's, or one that can't be read) means there can be no reply, and the sheet says so (\"replies\"). Checked by the C# core (FeedbackFixtureTests), the server (FeedbackApiTests), the web app (feedback.test.mjs), Swift (FeedbackTests) and Kotlin (FeedbackTest).",
+  "about": "Send feedback: what every app sends to the issues relay, and what each answer means. A draft (kind, message, optional email, source, the sheet's clientID) plus coarse facts about the device become the request body; never anything from the tasks. The message: control characters removed (except new lines and tabs), trimmed, cut to maxMessage code points (2000 unless the case says), trimmed again; nothing left means nothing to send (body null). The title is \"<Kind> · <Platform>: \" and the message's first line, trimmed; longer than 256 code points (GitHub's limit), it's cut to 255, trimmed, and ends with \"…\" (the whole message is the body). The email: control characters removed (all of them, new lines and tabs too) and trimmed; optional. Everything at the top level is public: the relay posts it on GitHub, the email too (\"contact\", shown as Reply-to), and the sheet says so. The relay refuses a whole note over an address that isn't one, so the sheet asks to fix it before anything is sent (\"contacts\": what's fine, an empty one included; at most maxContact (200) characters as UTF-16 counts them, never cut), and a body never carries a bad one. The device facts (OS, Device, Language, Screen) go only in \"private\", which is never posted (a relay that doesn't know it ignores it); left out when empty. Metadata keeps this key order and leaves out what isn't known. Answers: 2xx is sent; 408, 429, 5xx and no answer at all (offline, status null) mean try again with the same clientID; any other 4xx failed. A 2xx only counts with the relay's \"ref\" (\"replies\"): a Wi-Fi's sign-in page answers 200 too. Checked by the C# core (FeedbackFixtureTests), the server (FeedbackApiTests), the web app (feedback.test.mjs), Swift (FeedbackTests) and Kotlin (FeedbackTest).",
   "relay": {
     "url": "https://issues.awesomehq.app/v1/issues",
     "publicKey": "pk_gGPPMjRSsuHaXRdgdXvUevvL",
@@ -8,13 +8,13 @@
   },
   "texts": {
     "sent": "Thanks — we read every note.",
-    "sentNoReply": "Thanks — we read every note. We couldn’t keep your email, so we can’t reply.",
     "retry": "Couldn’t send — check your connection and try again.",
     "changed": "Your note wasn’t sent: an earlier try of it was already taken. Press Send again to send this one as a new note.",
     "failed": "Couldn’t send your note: something went wrong on our side. Please try again later.",
-    "publicNotice": "Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version, your platform and how you opened this sheet. Leave out anything private.",
-    "finePrint": "We also get your OS version, device model, language and screen size. Those and your email aren’t posted on GitHub.",
-    "contactHint": "Only if you’d like a reply. It isn’t posted on GitHub."
+    "badContact": "That email doesn’t look right. Fix it, or leave it empty: you don’t need one.",
+    "publicNotice": "Your note will be public, and so will your email if you add one: they’re posted on GitHub, where anyone can read them, with the kind of note, the app version, your platform and how you opened this sheet. Leave out anything private.",
+    "finePrint": "We also get your OS version, device model, language and screen size. Those aren’t posted on GitHub.",
+    "contactHint": "You don’t need to add one. Only if you’d like a reply: anyone will be able to see it on GitHub."
   },
   "kinds": [
     { "id": "bug", "label": "Bug" },
@@ -30,10 +30,11 @@
       "body": {
         "message": "The timer stops when I lock the phone.",
         "title": "Bug · iOS: The timer stops when I lock the phone.",
+        "contact": "me@example.com",
         "clientID": "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f",
         "labels": ["kind:bug", "platform:ios", "source:button"],
         "metadata": { "Platform": "ios", "App version": "1.2.3 (45)", "Source": "button" },
-        "private": { "contact": "me@example.com", "metadata": { "OS": "iOS 26.1", "Device": "iPhone17,1", "Language": "en-US", "Screen": "393x852" } }
+        "private": { "metadata": { "OS": "iOS 26.1", "Device": "iPhone17,1", "Language": "en-US", "Screen": "393x852" } }
       }
     },
     {
@@ -122,14 +123,15 @@
       "body": {
         "message": "Bigger buttons",
         "title": "Idea · Android: Bigger buttons",
+        "contact": "me@example.com",
         "clientID": "44444444-5555-4666-8777-888888888888",
         "labels": ["kind:idea", "platform:android", "source:button"],
         "metadata": { "Platform": "android", "App version": "2.0 (12)", "Source": "button" },
-        "private": { "contact": "me@example.com", "metadata": { "OS": "Android 15", "Device": "Pixel 9", "Language": "en-US", "Screen": "412x915" } }
+        "private": { "metadata": { "OS": "Android 15", "Device": "Pixel 9", "Language": "en-US", "Screen": "412x915" } }
       }
     },
     {
-      "name": "The email: cut to 200 code points (an emoji is one)",
+      "name": "The email: never cut, so one that is too long is left out (the sheet asks to fix it first)",
       "draft": { "kind": "other", "message": "Hello", "contact": "  😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com", "source": "page", "clientID": "55555555-6666-4777-8888-999999999999" },
       "device": { "platform": "Web", "appVersion": "1.0.0", "build": null, "os": null, "device": null, "language": null, "screen": null },
       "body": {
@@ -137,8 +139,7 @@
         "title": "Other · Web: Hello",
         "clientID": "55555555-6666-4777-8888-999999999999",
         "labels": ["kind:other", "platform:web", "source:page"],
-        "metadata": { "Platform": "web", "App version": "1.0.0", "Source": "page" },
-        "private": { "contact": "😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+        "metadata": { "Platform": "web", "App version": "1.0.0", "Source": "page" }
       }
     },
     {
@@ -161,22 +162,44 @@
       "body": null
     }
   ],
+  "contacts": [
+    { "text": "", "ok": true },
+    { "text": "   \t", "ok": true },
+    { "text": "me@example.com", "ok": true },
+    { "text": "  me@example.com\r\n", "ok": true },
+    { "text": "first.last+tag@mail.example.co.uk", "ok": true },
+    { "text": "jörg@bücher.example", "ok": true },
+    { "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com", "ok": true },
+    { "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com", "ok": false },
+    { "text": "me", "ok": false },
+    { "text": "me@example", "ok": false },
+    { "text": "me@example.c", "ok": false },
+    { "text": "@example.com", "ok": false },
+    { "text": "me@.", "ok": false },
+    { "text": "me at example.com", "ok": false },
+    { "text": "me@exam ple.com", "ok": false },
+    { "text": "me@@example.com", "ok": false },
+    { "text": "me@example.com, you@example.com", "ok": false },
+    { "text": "Me <me@example.com>", "ok": false },
+    { "text": "me@example.com.", "ok": false },
+    { "text": "me\u00a0you@example.com", "ok": false },
+    { "text": "me\u200b@example.com", "ok": false },
+    { "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀@example.com", "ok": true },
+    { "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀@example.com", "ok": false }
+  ],
   "replies": [
-    { "gaveContact": true, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\",\"contact\":\"kept\"}", "outcome": "sent" },
-    { "gaveContact": true, "status": 200, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"filed\",\"contact\":\"not_kept\"}", "outcome": "sentNoReply" },
-    { "gaveContact": true, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\"}", "outcome": "sentNoReply" },
-    { "gaveContact": true, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"contact\":[\"kept\"]}", "outcome": "sentNoReply" },
-    { "gaveContact": true, "status": 202, "answer": "{\"contact\":\"kept\"}", "outcome": "retry" },
-    { "gaveContact": true, "status": 202, "answer": "not json", "outcome": "retry" },
-    { "gaveContact": false, "status": 200, "answer": "<html>Sign in to the Wi-Fi</html>", "outcome": "retry" },
-    { "gaveContact": false, "status": 202, "answer": "", "outcome": "retry" },
-    { "gaveContact": false, "status": 202, "answer": "[]", "outcome": "retry" },
-    { "gaveContact": false, "status": 202, "answer": "{\"ref\":5}", "outcome": "retry" },
-    { "gaveContact": false, "status": 202, "answer": "{\"ref\":\"\"}", "outcome": "retry" },
-    { "gaveContact": true, "status": 409, "answer": "{\"error\":\"client_id_conflict\"}", "outcome": "changed" },
-    { "gaveContact": false, "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\"}", "outcome": "sent" },
-    { "gaveContact": true, "status": 503, "answer": "{\"contact\":\"kept\"}", "outcome": "retry" },
-    { "gaveContact": true, "status": 400, "answer": "", "outcome": "failed" }
+    { "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\",\"contact\":\"kept\"}", "outcome": "sent" },
+    { "status": 202, "answer": "{\"contact\":\"kept\"}", "outcome": "retry" },
+    { "status": 202, "answer": "not json", "outcome": "retry" },
+    { "status": 200, "answer": "<html>Sign in to the Wi-Fi</html>", "outcome": "retry" },
+    { "status": 202, "answer": "", "outcome": "retry" },
+    { "status": 202, "answer": "[]", "outcome": "retry" },
+    { "status": 202, "answer": "{\"ref\":5}", "outcome": "retry" },
+    { "status": 202, "answer": "{\"ref\":\"\"}", "outcome": "retry" },
+    { "status": 409, "answer": "{\"error\":\"client_id_conflict\"}", "outcome": "changed" },
+    { "status": 202, "answer": "{\"ref\":\"IS-TEST0001\",\"status\":\"queued\"}", "outcome": "sent" },
+    { "status": 503, "answer": "{\"contact\":\"kept\"}", "outcome": "retry" },
+    { "status": 400, "answer": "", "outcome": "failed" }
   ],
   "tries": [
     { "name": "the same note again keeps its id", "steps": [

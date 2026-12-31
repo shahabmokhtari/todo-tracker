@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanMessage, messageLength, counterText, classify, sourceOf, tryKey, clientIdFor, outcomeOf, outcomeOfError, KINDS, TEXTS, MAX_MESSAGE } from '../../src/OneThing.Server/wwwroot/js/plugins/feedback.js';
+import { cleanMessage, messageLength, counterText, classify, sourceOf, tryKey, clientIdFor, outcomeOf, outcomeOfError, isContactOk, MAX_CONTACT, KINDS, TEXTS, MAX_MESSAGE } from '../../src/OneThing.Server/wwwroot/js/plugins/feedback.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/feedback.json', import.meta.url), 'utf8'));
 
@@ -18,14 +18,17 @@ test('each answer means what the shared fixture says: sent, try again, or failed
   assert.equal(classify(undefined), 'retry');
 });
 
-test('only an answer that names the note means it was sent, and a reply is only promised when it says so', () => {
-  for (const answer of [null, undefined, '', '<html>', [], {}, { ref: null }, { ref: '' }, { ref: 7 }, { status: 'queued', noReply: false }]) {
-    assert.equal(outcomeOf(answer, 'a@example.com'), 'retry', JSON.stringify(answer));
+test('only an answer that names the note means it was sent', () => {
+  for (const answer of [null, undefined, '', '<html>', [], {}, { ref: null }, { ref: '' }, { ref: 7 }, { status: 'queued' }]) {
+    assert.equal(outcomeOf(answer), 'retry', JSON.stringify(answer));
   }
-  assert.equal(outcomeOf({ ref: 'IS-1', noReply: false }, 'a@example.com'), 'sent');
-  assert.equal(outcomeOf({ ref: 'IS-1', noReply: true }, 'a@example.com'), 'sentNoReply');
-  assert.equal(outcomeOf({ ref: 'IS-1' }, 'a@example.com'), 'sentNoReply');
-  assert.equal(outcomeOf({ ref: 'IS-1' }, ' '), 'sent');
+  assert.equal(outcomeOf({ ref: 'IS-1' }), 'sent');
+});
+
+test('the email is optional, and only a proper address goes (tests/fixtures/feedback.json)', () => {
+  for (const c of fixture.contacts) assert.equal(isContactOk(c.text), c.ok, JSON.stringify(c.text));
+  assert.equal(isContactOk(undefined), true);
+  assert.equal(MAX_CONTACT, fixture.relay.maxContact);
 });
 
 test('a success that can’t be read isn’t a note that was sent', () => {

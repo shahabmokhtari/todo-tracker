@@ -16,6 +16,8 @@ public struct FeedbackSheet: View {
     @State private var draft: FeedbackDraft
     @State private var sending = false
     @State private var outcome: FeedbackOutcome?
+    /// Send was pressed with an email that isn't one.
+    @State private var badContact = false
     /// The last try (Feedback.tryKey).
     @State private var tried: String?
     @FocusState private var typing: Bool
@@ -29,7 +31,7 @@ public struct FeedbackSheet: View {
 
     private var length: Int { Feedback.length(draft.message) }
     private var tooLong: Bool { length > Feedback.maxMessage }
-    private var canSend: Bool { !sending && length > 0 && !tooLong && outcome?.isSent != true }
+    private var canSend: Bool { !sending && length > 0 && !tooLong && outcome != .sent }
 
     public var body: some View {
         NavigationStack {
@@ -64,7 +66,7 @@ public struct FeedbackSheet: View {
                     }
                 }
                 Section {
-                    TextField("Email", text: Binding(get: { draft.contact ?? "" }, set: { draft.contact = $0 }), prompt: Text(Feedback.contactHint))
+                    TextField("Email (optional)", text: Binding(get: { draft.contact ?? "" }, set: { draft.contact = $0 }))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textContentType(.emailAddress)
@@ -72,13 +74,26 @@ public struct FeedbackSheet: View {
                         .textInputAutocapitalization(.never)
                         #endif
                         .accessibilityIdentifier("feedback-contact")
+                        .onChange(of: draft.contact) { badContact = false }
                 } footer: {
-                    Text(Feedback.finePrint)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(Feedback.contactHint)
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("feedback-contact-public")
+                        Text(Feedback.finePrint)
+                    }
+                }
+                if badContact {
+                    Section {
+                        Label(Feedback.badContactText, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                            .accessibilityIdentifier("feedback-bad-contact")
+                    }
                 }
                 if let outcome {
                     Section {
-                        Label(outcome.text, systemImage: outcome.isSent ? "checkmark.circle.fill" : "exclamationmark.triangle")
-                            .foregroundStyle(outcome.isSent ? Color.green : .orange)
+                        Label(outcome.text, systemImage: outcome == .sent ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                            .foregroundStyle(outcome == .sent ? Color.green : .orange)
                             .accessibilityIdentifier("feedback-status")
                     }
                 }
@@ -91,7 +106,7 @@ public struct FeedbackSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(outcome == .sentNoReply ? "Done" : "Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(sending ? "Sending…" : "Send") { Task { await send() } }
                         .disabled(!canSend)
@@ -114,6 +129,12 @@ public struct FeedbackSheet: View {
     }
 
     private func send() async {
+        // Nothing goes out with an address that isn't one: the relay would refuse the note, and a typo would be public.
+        guard Feedback.isContactOK(draft.contact) else {
+            outcome = nil
+            badContact = true
+            return
+        }
         let key = Feedback.tryKey(draft)
         draft.clientID = Feedback.clientID(draft.clientID, tried: tried, key: key)
         guard canSend, let body = Feedback.body(draft, device: device ?? .current) else { return }
@@ -125,7 +146,7 @@ public struct FeedbackSheet: View {
         outcome = result
         if result == .changed { tried = "" }
         if result == .sent {
-            // Long enough to read the thanks. (Without a reply to come, it stays until it's closed.)
+            // Long enough to read the thanks.
             try? await Task.sleep(for: .seconds(1.5))
             dismiss()
         }

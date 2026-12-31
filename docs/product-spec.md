@@ -647,10 +647,10 @@ undo. A chat stays with the agent or model it began with. Details: [`docs/plugin
 
 ### Send feedback
 One sheet on every platform (the **Send feedback** plugin): kind chips **Bug**, **Idea**, **Other**; a multiline note
-(at most 2000 code points, a counter in the last 200); an optional email hinted *Only if you’d like a reply. It isn’t posted on GitHub.*;
-under the note, always shown, *Your note will be public: it’s posted on GitHub, where anyone can read it, with its kind, the app version,
-your platform and how you opened this sheet. Leave out anything private.*; the fine print *We also get your OS version, device model, language and screen size. Those
-and your email aren’t posted on GitHub.*; **Send**. Each note has a UUID v4
+(at most 2000 code points, a counter in the last 200); an optional email, labelled **Email (optional)**, with *You don’t need to add one. Only if you’d like a reply: anyone will be able to
+see it on GitHub.* under it; under the note, always shown, *Your note will be public, and so will your email if you add one: they’re posted on
+GitHub, where anyone can read them, with the kind of note, the app version, your platform and how you opened this sheet. Leave out anything
+private.*; the fine print *We also get your OS version, device model, language and screen size. Those aren’t posted on GitHub.*; **Send**. Each note has a UUID v4
 `clientID`, sent again while the same note (kind, text and email as sent) is tried again; edited after a try, it gets a new one,
 so an answer is never about an earlier text or address. The relay keeps one note per id. It files at least once: a crash between
 making the issue and writing that down can make a second one, and an edited note can follow one that did arrive.
@@ -660,13 +660,14 @@ making the issue and writing that down can make a second one, and an edited note
   characters except new lines and tabs removed, trimmed, cut to 2000 code points), `title` = `<Kind> · <Platform>:
   <message>`, `clientID`, `labels` = `kind:…`, `platform:…`, `source:button|shake|page|qr` (a button or menu, a shake, a link on a web page, a QR code),
   and `metadata` in this order, leaving out what isn't known: Platform (lowercase), App version (`1.2.3 (45)`), Source.
-  All of that is public. What isn't goes only in `private`: `contact` (the email: every control character removed, trimmed, cut to 200
-  code points) and `metadata` (OS, Device, Language, Screen), each left out when empty. The relay keeps `private` out of the
-  issue, encrypted, for replies; one that doesn't know it ignores it ([design/feedback-relay.md](design/feedback-relay.md)). Never ids, IPs, location, screenshots, logs or anything from the tasks.
+  `contact` (only when an email was given: every control character removed, trimmed) becomes the issue's **Reply-to** row. All of
+  that is public. The device facts aren't, and go only in `private.metadata` (OS, Device, Language, Screen), left out when empty; the
+  relay never posts `private` ([design/feedback-relay.md](design/feedback-relay.md)). The relay refuses a whole note over an address
+  that isn't one, so the sheet checks first (at most 200 characters) and sends nothing: *That email doesn’t look right. Fix it, or
+  leave it empty: you don’t need one.* Never ids, IPs, location, screenshots, logs or anything from the tasks.
 * **Answers:** 2xx with the relay's `ref` sent (*Thanks — we read every note.*, close); 2xx without it isn't the relay (a Wi-Fi's
   sign-in page, say): try again. 409 (the id is another note's): keep the draft, *Your note wasn’t sent: an earlier try of it was already
-  taken. Press Send again to send this one as a new note.* With an email, only an answer with `"contact":"kept"`
-  is that; otherwise *Thanks — we read every note. We couldn’t keep your email, so we can’t reply.* Then 408, 429, 5xx or no answer: keep the draft, *Couldn’t
+  taken. Press Send again to send this one as a new note.* 408, 429, 5xx or no answer: keep the draft, *Couldn’t
   send — check your connection and try again.*; any other 4xx: a generic error. Shared cases (body, answers and replies):
   `tests/fixtures/feedback.json`, run by C# (`Feedback`), Swift, Kotlin and the web app.
 * **Web, Windows and Linux:** the browser never calls the relay. The web sheet posts to `POST /api/plugins/feedback`
@@ -678,7 +679,7 @@ making the issue and writing that down can make a second one, and an edited note
 * **iPhone, iPad, Mac, Android:** a native sheet sending to the relay directly. Settings › Feedback everywhere; Mac
   Help › Send Feedback…; Android ⋮ on Today. Shake to send (iPhone, iPad, Android; source `shake`), on by default with
   a Settings switch, never while another sheet, a dialog or a break is on screen.
-* **Debug builds** log the body (without `private`) instead of sending: `ONETHING_FEEDBACK_SEND=1` (server, Xcode scheme) or
+* **Debug builds** log the body (without the email and `private`) instead of sending: `ONETHING_FEEDBACK_SEND=1` (server, Xcode scheme) or
   `-PonethingFeedbackSend=true` (Android) sends; `ONETHING_FEEDBACK_URL` points the server at another relay (tests).
 * Privacy: [`docs/privacy.md`](privacy.md) (and the store labels).
 

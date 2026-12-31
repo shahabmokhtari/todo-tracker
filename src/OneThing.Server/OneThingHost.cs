@@ -281,7 +281,12 @@ public static class OneThingHost
 
         var files = new ManifestEmbeddedFileProvider(typeof(OneThingHost).Assembly, "wwwroot");
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-        app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = files,
+            // After an update a reload gets the new app, not the browser's older copy (it asks first: usually a 304).
+            OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+        });
 
         ApiEndpoints.Map(app);
         Hooks.HookEndpoints.Map(app);

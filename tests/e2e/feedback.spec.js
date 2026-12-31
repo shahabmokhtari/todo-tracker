@@ -16,8 +16,6 @@ let relay;
 /** What the stand-in relay got, and what it answers next (202 when nothing is queued). */
 const received = [];
 const answers = [];
-/** What it says about the email: kept for a reply, or nothing (as a relay that drops it). */
-let keeps = { contact: 'kept' };
 
 test.beforeAll(async () => {
   relay = http.createServer((req, res) => {
@@ -27,7 +25,7 @@ test.beforeAll(async () => {
       received.push({ method: req.method, url: req.url, headers: req.headers, body: JSON.parse(body) });
       const status = answers.shift() ?? 202;
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(status < 300 ? { ref: 'IS-E2E00001', status: 'queued', ...keeps } : { error: 'stand-in' }));
+      res.end(JSON.stringify(status < 300 ? { ref: 'IS-E2E00001', status: 'queued' } : { error: 'stand-in' }));
     });
   });
   await new Promise((resolve) => relay.listen(relayPort, '127.0.0.1', resolve));
@@ -52,8 +50,8 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
 
   const sheet = page.locator('#drawer');
   await expect(sheet.locator('.drawer-head')).toContainText('Send feedback');
-  await expect(sheet).toContainText('Your note will be public: it’s posted on GitHub, where anyone can read it');
-  await expect(sheet).toContainText('Those and your email aren’t posted on GitHub.');
+  await expect(sheet).toContainText('Your note will be public, and so will your email if you add one: they’re posted on GitHub, where anyone can read them');
+  await expect(sheet).toContainText('Those aren’t posted on GitHub.');
   const send = sheet.getByRole('button', { name: 'Send' });
   await expect(send).toBeDisabled();
   // Opened once: a reload doesn't open it again.
@@ -62,7 +60,7 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
   await sheet.getByRole('button', { name: 'Idea' }).click();
   await expect(sheet.getByRole('button', { name: 'Idea' })).toHaveAttribute('aria-pressed', 'true');
   await sheet.getByLabel('Your note').fill('A dark widget, please');
-  await expect(sheet.getByPlaceholder('Only if you’d like a reply. It isn’t posted on GitHub.')).toBeVisible();
+  await expect(sheet.getByText('You don’t need to add one. Only if you’d like a reply: anyone will be able to see it on GitHub.')).toBeVisible();
   await sheet.getByLabel('Email (optional)').fill('me@example.com');
 
   answers.push(503);
@@ -81,9 +79,9 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
   expect(first.headers.origin).toBeUndefined();
   expect(second.body.clientID).toBe(first.body.clientID);
   expect(first.body.message).toBe('A dark widget, please');
-  // The email and the device facts: only in the part the relay never posts.
-  expect(first.body.contact).toBeUndefined();
-  expect(first.body.private.contact).toBe('me@example.com');
+  // The email is public, as the sheet says; the device facts are only in the part the relay never posts.
+  expect(first.body.private.contact).toBeUndefined();
+  expect(first.body.contact).toBe('me@example.com');
   expect(Object.keys(first.body.private.metadata)).toEqual(['OS', 'Device', 'Language', 'Screen']);
   expect(first.body.title).toMatch(/^Idea · (Windows|macOS|Linux): A dark widget, please$/);
   expect(first.body.labels).toEqual(['kind:idea', `platform:${first.body.metadata.Platform}`, 'source:button']);
@@ -91,15 +89,26 @@ test('Send feedback: a note that couldn’t go keeps its words and goes on the n
   expect(errors).toEqual([]);
 });
 
-test('Send feedback: an email the relay didn’t keep is never promised a reply', async ({ page, request }) => {
-  keeps = {};
+test('Send feedback: an email that isn’t one is asked about before anything is sent, and none at all is fine', async ({ page, request }) => {
+  received.length = 0;
   await openAsOwner(page, request, '/?feedback=button');
   const sheet = page.locator('#drawer');
+  const email = sheet.getByLabel('Email (optional)');
   await sheet.getByLabel('Your note').fill('Bigger buttons, please');
-  await sheet.getByLabel('Email (optional)').fill('nobody@example.com');
+  await email.fill('nobody at example');
   await sheet.getByRole('button', { name: 'Send' }).click();
-  await expect(page.locator('#toast')).toContainText('We couldn’t keep your email, so we can’t reply.');
-  keeps = { contact: 'kept' };
+  await expect(sheet.locator('.feedback-status')).toHaveText('That email doesn’t look right. Fix it, or leave it empty: you don’t need one.');
+  await expect(email).toBeFocused();
+  await expect(sheet.getByLabel('Your note')).toHaveValue('Bigger buttons, please');
+  expect(received).toHaveLength(0);
+
+  await email.fill('');
+  await expect(sheet.locator('.feedback-status')).toBeEmpty();
+  await expect(email).not.toHaveAttribute('aria-invalid');
+  await sheet.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('#toast')).toContainText('Thanks — we read every note.');
+  expect(received).toHaveLength(1);
+  expect(received[0].body.contact).toBeUndefined();
 });
 
 test('Send feedback: edited after a try whose answer was lost, it goes as a new note; and an id already taken gets a new one', async ({ page, request }) => {
@@ -122,7 +131,7 @@ test('Send feedback: edited after a try whose answer was lost, it goes as a new 
 
   await send.click();
   await expect(page.locator('#toast')).toContainText('Thanks — we read every note.');
-  expect(received.map((r) => r.body.private.contact)).toEqual(['a-side@example.com', 'b-side@example.com', 'b-side@example.com']);
+  expect(received.map((r) => r.body.contact)).toEqual(['a-side@example.com', 'b-side@example.com', 'b-side@example.com']);
   expect(new Set(received.map((r) => r.body.clientID)).size).toBe(3);
 });
 

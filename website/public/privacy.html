@@ -46,7 +46,8 @@
         It's only sent when you press Send.</p>
       <ul>
         <li><strong>Your note</strong> and the kind you picked (Bug, Idea or Other).</li>
-        <li><strong>Your email, only if you type one</strong>, so we can reply.</li>
+        <li><strong>Your email, only if you type one</strong>, so we can reply. You don't need to, and it's posted
+          publicly with your note.</li>
         <li><strong>Coarse facts about the app:</strong> the platform, the app version, the system version, the device
           model (in the Mac app, the Mac's model; elsewhere on a computer, the processor type), your language, the
           screen size (not from the Mac app's own sheet), and how you opened it: a button
@@ -56,18 +57,22 @@
         your location, screenshots or logs.</p>
       <p><strong>Where it goes:</strong> to <code>issues.awesomehq.app</code>, a small relay that files it as an issue
         on One Thing's <a href="https://github.com/shahabmokhtari/todo-tracker/issues">GitHub repository</a>. That
-        repository is public: anyone can read your note there, with its kind, the platform, the app version and how you
-        opened the sheet, and a reference number. The issue's title has your note's first line in it. Leave out anything
+        repository is public: anyone can read your note there, and your email if you added one, with the kind of
+        note, the platform, the app version, how you opened the sheet and a reference number. The sheet says so before you
+        send. The issue's title has your note's first line in it. Leave out anything
         private: what you write in the note itself is posted as you wrote it, an email address or a name included.</p>
-      <p>Your email, system version, device model, language and screen size aren't posted. They go to the relay in a
-        separate, private part that is never put in the issue. If the relay didn't keep your email, the app says after you
-        send that we can't reply.</p>
+      <p>A public email can be seen, copied and written to by anyone, search engines and spammers included. If you don't want
+        that, leave it empty: your note is read all the same. To ask us to take down a note or an email you sent, use
+        <a href="https://awesomehq.app/support/?app=one-thing">Support</a>; copies others made before then are out of our
+        hands.</p>
+      <p>Your system version, device model, language and screen size aren't posted. They go to the relay in a separate part
+        that is never put in the issue.</p>
       <p>The relay keeps your IP address only in memory, to limit how many notes can be sent a minute. It deletes its own
-        copy of the note, with anything private it kept, 30 days after filing it (90 days if it couldn't be filed);
+        copy of the note, with your email if you added one, 30 days after filing it (90 days if it couldn't be filed);
         backups of its database that our hosting provider keeps can hold them for a limited time after that. The issue stays on GitHub until it's deleted there.</p>
       <p><strong>What it's used for:</strong> support (reading your note and, if you gave an email, replying) and
         making the app work better. It's not used for tracking or advertising. The note isn't tied to an account or an
-        id; if you type your email, it's kept with that note and those facts, so together they can say who you are.</p>
+        id; if you type your email, it's posted with that note, so together they can say who you are.</p>
       <p><strong>Don't want it?</strong> Nothing is sent unless you write a note and press Send. On a computer you can
         also turn off Send feedback in Settings › Extras, which takes it out of every window. On a phone, Shake to send
         feedback in Settings only stops a shake from opening the sheet; the Send feedback button stays.</p>
