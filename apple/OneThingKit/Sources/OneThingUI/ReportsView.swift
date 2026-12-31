@@ -357,14 +357,36 @@ struct TopTasks: View {
     }
 }
 
+/// The rows of the weekday charts, Monday first. Rows are numbers (Monday is 0 to 1, from the top): with names as the
+/// scale, Swift Charts drew the names and the cells half a row apart each way, so a day's work sat beside the next day.
+private enum WeekdayRows {
+    static let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    /// A row's top and bottom, with a little space between rows.
+    static func top(_ row: Int) -> Double { Double(row) + 0.1 }
+    static func bottom(_ row: Int) -> Double { Double(row) + 0.9 }
+}
+
+private extension View {
+    /// Monday at the top, each name in the middle of its row.
+    func weekdayRows() -> some View {
+        chartYScale(domain: [7, 0])
+            .chartYAxis {
+                AxisMarks(preset: .extended, position: .leading, values: WeekdayRows.names.indices.map { Double($0) + 0.5 }) { value in
+                    AxisValueLabel(anchor: .trailing) { Text(WeekdayRows.names[Int(value.as(Double.self) ?? 0)]) }
+                }
+            }
+    }
+}
+
 /// Weekday × hour: when the work happens (Monday first).
 struct HourHeatmap: View {
     let grid: [[Int64]]
-    private static let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     private struct Cell: Identifiable {
-        var id: String { "\(day)-\(hour)" }
-        let day: String
+        var id: String { "\(row)-\(hour)" }
+        let row: Int
+        var day: String { WeekdayRows.names[row] }
         let hour: Int
         let seconds: Int64
     }
@@ -372,17 +394,18 @@ struct HourHeatmap: View {
     var body: some View {
         // The grid's weekdays start on Sunday (0); shown Monday first.
         let cells = (0..<7).flatMap { row in
-            (0..<24).map { hour in Cell(day: Self.names[row], hour: hour, seconds: grid[(row + 1) % 7][hour]) }
+            (0..<24).map { hour in Cell(row: row, hour: hour, seconds: grid[(row + 1) % 7][hour]) }
         }
         let most = max(1, cells.map(\.seconds).max() ?? 1)
         Chart(cells) { cell in
-            RectangleMark(xStart: .value("Hour", Double(cell.hour) + 0.05), xEnd: .value("Hour", Double(cell.hour) + 0.95), y: .value("Day", cell.day), height: .fixed(18))
+            RectangleMark(xStart: .value("Hour", Double(cell.hour) + 0.05), xEnd: .value("Hour", Double(cell.hour) + 0.95),
+                          yStart: .value("Day", WeekdayRows.top(cell.row)), yEnd: .value("Day", WeekdayRows.bottom(cell.row)))
                 .foregroundStyle(Theme.accent.opacity(cell.seconds == 0 ? 0.06 : 0.2 + 0.8 * Double(cell.seconds) / Double(most)))
                 .accessibilityLabel("\(cell.day) \(cell.hour):00")
                 .accessibilityValue(Presentation.duration(Double(cell.seconds)))
         }
         .chartXScale(domain: 0...24)
-        .chartYScale(domain: Self.names)
+        .weekdayRows()
         .chartXAxis { AxisMarks(values: [0, 6, 12, 18, 24]) { value in AxisValueLabel { Text(String(format: "%02d:00", (value.as(Int.self) ?? 0) % 24)) } } }
         .frame(height: 190)
     }
@@ -391,13 +414,12 @@ struct HourHeatmap: View {
 /// A calendar of the days with time tracked or tasks done (weeks across, weekdays down).
 struct ActiveDays: View {
     let days: [ReportDay]
-    private static let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     private struct Cell: Identifiable {
         var id: String { date.description }
         let date: LocalDay
         let week: Int
-        let day: String
+        let row: Int
         let value: Int64
         let tip: String
     }
@@ -405,17 +427,18 @@ struct ActiveDays: View {
     var body: some View {
         let first = days.first.map { $0.date.epochDay - ($0.date.weekday - 1) } ?? 0
         let cells = days.map { d in
-            Cell(date: d.date, week: (d.date.epochDay - first) / 7, day: Self.names[d.date.weekday - 1], value: d.trackedSeconds + Int64(d.completed) * 1800,
+            Cell(date: d.date, week: (d.date.epochDay - first) / 7, row: d.date.weekday - 1, value: d.trackedSeconds + Int64(d.completed) * 1800,
                  tip: "\(Presentation.duration(Double(d.trackedSeconds))), \(d.completed) done")
         }
         let most = max(1, cells.map(\.value).max() ?? 1)
         Chart(cells) { cell in
-            RectangleMark(xStart: .value("Week", Double(cell.week) + 0.08), xEnd: .value("Week", Double(cell.week) + 0.92), y: .value("Day", cell.day), height: .fixed(14))
+            RectangleMark(xStart: .value("Week", Double(cell.week) + 0.08), xEnd: .value("Week", Double(cell.week) + 0.92),
+                          yStart: .value("Day", WeekdayRows.top(cell.row)), yEnd: .value("Day", WeekdayRows.bottom(cell.row)))
                 .foregroundStyle(Color(hex: "#22c55e").opacity(cell.value == 0 ? 0.08 : 0.25 + 0.75 * Double(cell.value) / Double(most)))
                 .accessibilityLabel(ReportDates.noon(cell.date).formatted(date: .abbreviated, time: .omitted))
                 .accessibilityValue(cell.tip)
         }
-        .chartYScale(domain: Self.names)
+        .weekdayRows()
         .chartXAxis(.hidden)
         .frame(height: 150)
     }

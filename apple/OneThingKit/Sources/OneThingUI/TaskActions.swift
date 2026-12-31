@@ -246,13 +246,19 @@ struct QuickAddSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("What's on your mind?", text: $model.quickText)
+                    TextField("What's on your mind?", text: $model.quickText, prompt: Text("What's on your mind?"))
+                        .labelsHidden()
                         .focused($focused)
                         .onSubmit(add)
                 } footer: {
                     Text("It goes to \(model.groups.first { $0.id == model.selectedGroupId }?.name ?? model.groups.first?.name ?? "your tasks"). Say when, like “call Sam tomorrow 9am”.")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            #if os(macOS)
+            // The Mac's own form style puts the label beside the box and doesn't wrap the hint: both were cut off.
+            .formStyle(.grouped)
+            #endif
             .navigationTitle("New task")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -266,7 +272,7 @@ struct QuickAddSheet: View {
         }
         .onAppear { focused = true }
         #if os(macOS)
-        .frame(minWidth: 380, minHeight: 180)
+        .frame(minWidth: 440, minHeight: 180)
         #else
         .presentationDetents([.height(240), .medium])
         #endif
