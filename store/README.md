@@ -15,7 +15,8 @@ gradient, at the same size: these are the ones to upload).
 | `play-feature-graphic.png` | 1024 × 500 | The Play feature graphic (no alpha) |
 | `play-icon.png` | 512 × 512 | The Play store icon (32-bit PNG, full bleed: Play rounds it), from `build/icons.py` |
 
-The sets are from 2026-12-29, all but I6: that one is from 2026-11-22, and the widgets haven't changed since.
+The sets are from 2026-12-29, but for P5 and M5 (2026-12-31) and I6: that one is from 2026-11-22, and the widgets
+haven't changed since.
 Upload `framed/` (no alpha); the raw ones have an alpha channel, which App Store Connect refuses.
 
 Not captured yet: Android's notification shade and widgets, the Mac menu bar glance and desktop widgets (the Mac
